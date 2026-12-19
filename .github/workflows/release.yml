@@ -72,6 +72,18 @@ jobs:
           cp src-tauri/target/release/bundle/nsis/*-setup.exe out/Ligate-Windows-Setup.exe
           ls -la out
 
+      - name: Check the macOS bundle is signed
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find src-tauri/target -type d -name 'Ligate.app' -path '*/release/bundle/macos/*' | head -1)
+          if [ -z "$app" ]; then echo "No Ligate.app was built"; exit 1; fi
+          echo "Checking $app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 "$app" 2>&1 | grep -q 'Signature=adhoc'
+          echo "The app bundle carries an ad-hoc signature."
+
       - uses: actions/upload-artifact@v4
         with:
           name: ligate-${{ matrix.name }}

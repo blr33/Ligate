@@ -25,7 +25,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["dmg", "app", "nsis", "msi", "deb", "appimage"],
+    "targets": [
+      "dmg",
+      "app",
+      "nsis",
+      "msi",
+      "deb",
+      "appimage"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -36,6 +43,9 @@
     "copyright": "MIT licensed",
     "category": "Education",
     "shortDescription": "Plasmid and DNA sequence design",
-    "longDescription": "Ligate is a free, open-source desktop app for plasmid maps, sequence annotation, restriction analysis, primer design and molecular cloning."
+    "longDescription": "Ligate is a free, open-source desktop app for plasmid maps, sequence annotation, restriction analysis, primer design and molecular cloning.",
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }
