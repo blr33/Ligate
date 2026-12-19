@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ligate — open-source plasmid and DNA sequence design</title>
+<meta name="description" content="A free, open-source desktop app for plasmid maps, restriction analysis, primer design and molecular cloning.">
+<link rel="icon" href="ligate-icon.svg">
+<style>
+  :root { --navy:#16213e; --coral:#ff6b57; --amber:#ffb627; --teal:#22c3a6; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    color: var(--navy); background:#fff; line-height:1.55;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 72px 24px 96px; }
+  img.logo { width: 260px; max-width: 70%; height:auto; display:block; }
+  h1 { font-size: 15px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; opacity:.5; margin:40px 0 8px; }
+  p.lead { font-size: 21px; line-height:1.4; margin:0 0 28px; max-width: 34ch; }
+  a.download {
+    display:inline-flex; align-items:center; gap:10px; background: var(--navy); color:#fff;
+    text-decoration:none; padding: 13px 22px; border-radius: 8px; font-size:15px; font-weight:600;
+  }
+  a.download:hover { background:#22305a; }
+  .note { font-size:13px; opacity:.6; margin-top:10px; }
+  .others { font-size:13px; margin-top:18px; }
+  .others a { color: var(--navy); }
+  ul.features { padding-left: 1.1em; margin: 10px 0 0; }
+  ul.features li { margin: 6px 0; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap: 22px 36px; margin-top: 10px; }
+  footer { margin-top:64px; font-size:13px; opacity:.55; }
+  footer a { color: inherit; }
+  @media (prefers-color-scheme: dark) {
+    body { background:#0f1628; color:#e8edf7; }
+    a.download { background: var(--teal); color: var(--navy); }
+    a.download:hover { background:#4ad7bd; }
+    .others a, footer a { color:#e8edf7; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" src="ligate-logo.svg" alt="Ligate">
+
+  <p class="lead" style="margin-top:28px">A free, open-source desktop app for plasmid and DNA sequence design.</p>
+
+  <p>
+    <a class="download" id="download" href="https://github.com/blr33/ligate/releases/latest">
+      <span id="download-label">Download</span>
+    </a>
+  </p>
+  <p class="note" id="note">Pick the installer for your computer on the releases page.</p>
+  <p class="others">
+    Other builds: <a href="https://github.com/blr33/ligate/releases/latest">all downloads</a> ·
+    <a href="https://github.com/blr33/ligate">source on GitHub</a>
+  </p>
+
+  <h1>What it does</h1>
+  <div class="grid">
+    <ul class="features">
+      <li>Circular and linear plasmid maps, drawn to scale</li>
+      <li>Feature annotation, with translations in each feature's own frame</li>
+      <li>Restriction sites from REBASE, with a unique-cutter filter</li>
+    </ul>
+    <ul class="features">
+      <li>Primers with melting temperature and binding sites</li>
+      <li>Restriction cloning, recorded in a readable history</li>
+      <li>FASTA and GenBank files in and out</li>
+    </ul>
+  </div>
+
+  <h1>First launch</h1>
+  <p style="font-size:14px">
+    The installers are not code-signed, because signing certificates cost money that an open-source
+    project does not have. On macOS, right-click the app and choose Open the first time. On Windows,
+    choose “More info”, then “Run anyway”.
+  </p>
+
+  <footer>
+    MIT licensed. Ligate is an independent project and is not affiliated with any commercial
+    sequence-editing product. Enzyme data from <a href="http://rebase.neb.com/">REBASE</a>.
+  </footer>
+</div>
+
+<script>
+  // Offer the installer for the visitor's own computer, and say what it is.
+  (function () {
+    var ua = navigator.userAgent;
+    var label = document.getElementById('download-label');
+    var note = document.getElementById('note');
+    var base = 'https://github.com/blr33/ligate/releases/latest';
+
+    var isMac = /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua);
+    var isWindows = /Windows/i.test(ua);
+
+    if (isMac) {
+      label.textContent = 'Download for macOS';
+      // The .dmg is a universal binary, so one file covers Apple Silicon and Intel.
+      appleSilicon().then(function (arm) {
+        note.textContent = arm
+          ? 'Universal .dmg — runs natively on Apple Silicon.'
+          : 'Universal .dmg — runs natively on Apple Silicon and Intel Macs.';
+      });
+    } else if (isWindows) {
+      label.textContent = 'Download for Windows';
+      note.textContent = 'Windows installer (.exe), 64-bit.';
+    } else if (/Linux/i.test(ua) && !/Android/i.test(ua)) {
+      label.textContent = 'Download for Linux';
+      note.textContent = 'AppImage and .deb builds are on the releases page.';
+    } else {
+      label.textContent = 'Go to downloads';
+    }
+    document.getElementById('download').href = base;
+
+    /** Apple does not report the chip directly, so this asks the GPU renderer string. */
+    function appleSilicon() {
+      return new Promise(function (resolve) {
+        try {
+          if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+            navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (v) {
+              resolve(v.architecture === 'arm');
+            }, function () { resolve(guessFromGpu()); });
+            return;
+          }
+        } catch (e) { /* fall through */ }
+        resolve(guessFromGpu());
+      });
+    }
+
+    function guessFromGpu() {
+      try {
+        var gl = document.createElement('canvas').getContext('webgl');
+        var ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        var renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+        return /Apple (M\d|GPU)/i.test(renderer);
+      } catch (e) {
+        return false;
+      }
+    }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+import { useMemo } from 'react';
+import type { CutSite } from '../core/enzymes';
+import { groupByEnzyme, overhangKind } from '../core/enzymes';
+import { findBindings, meltingTemp } from '../core/primers';
+import { gcContent, subsequence } from '../core/sequence';
+import type { DnaSequence } from '../core/types';
+import { featureColor } from '../core/types';
+import type { Selection } from '../state/store';
+import { formatBases } from './geometry';
+
+const th = 'px-3 py-1.5 text-left font-medium opacity-60 border-b border-current/15';
+const td = 'px-3 py-1.5 border-b border-current/10';
+
+interface Common {
+  doc: DnaSequence;
+  onSelect: (selection: Selection | null) => void;
+}
+
+export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common & {
+  cutSites: CutSite[];
+  onlyUniqueCutters: boolean;
+}) {
+  const rows = useMemo(() => {
+    const grouped = [...groupByEnzyme(cutSites).entries()]
+      .filter(([, list]) => !onlyUniqueCutters || list.length === 1)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return grouped;
+  }, [cutSites, onlyUniqueCutters]);
+
+  if (rows.length === 0) {
+    return <Empty>No enzyme sites to show. Try turning off “unique cutters only”.</Empty>;
+  }
+
+  return (
+    <Scroll>
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr>
+            <th className={th}>Enzyme</th>
+            <th className={th}>Site</th>
+            <th className={th}>Ends</th>
+            <th className={th}>Cuts</th>
+            <th className={th}>Positions</th>
+            <th className={th}>Suppliers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, list]) => {
+            const first = list[0] as CutSite;
+            return (
+              <tr key={name} className="hover:bg-current/5">
+                <td className={`${td} font-medium`}>{name}</td>
+                <td className={`${td} seq-mono`}>{first.enzyme.site}</td>
+                <td className={td}>{overhangKind(first.enzyme)}</td>
+                <td className={td}>{list.length}</td>
+                <td className={td}>
+                  {list.slice(0, 6).map((site) => (
+                    <button
+                      key={site.topCut}
+                      className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
+                      onClick={() => onSelect({ start: site.siteStart, end: site.siteStart + site.enzyme.size, strand: 1 })}
+                    >
+                      {formatBases(site.topCut + 1)}
+                    </button>
+                  ))}
+                  {list.length > 6 ? `+${list.length - 6} more` : null}
+                </td>
+                <td className={`${td} opacity-60`} title={first.enzyme.suppliers.join(', ')}>
+                  {first.enzyme.suppliers.length}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <Note>{`${rows.length} enzyme${rows.length === 1 ? '' : 's'} shown. Supplier counts come from REBASE.`}</Note>
+    </Scroll>
+  );
+}
+
+export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+  if (doc.features.length === 0) return <Empty>No features yet. Select a region and add one.</Empty>;
+  return (
+    <Scroll>
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr>
+            <th className={th}>Name</th>
+            <th className={th}>Type</th>
+            <th className={th}>Start</th>
+            <th className={th}>End</th>
+            <th className={th}>Length</th>
+            <th className={th}>Strand</th>
+            <th className={th} />
+          </tr>
+        </thead>
+        <tbody>
+          {doc.features.map((f) => (
+            <tr
+              key={f.id}
+              className="cursor-pointer hover:bg-current/5"
+              onClick={() => onSelect({ start: f.start, end: f.end, strand: f.strand })}
+            >
+              <td className={td}>
+                <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: featureColor(f) }} />
+                {f.name}
+              </td>
+              <td className={`${td} opacity-70`}>{f.type}</td>
+              <td className={td}>{formatBases(f.start + 1)}</td>
+              <td className={td}>{formatBases(f.end)}</td>
+              <td className={td}>{formatBases(f.end - f.start)} bp</td>
+              <td className={td}>{f.strand === 1 ? 'forward' : 'reverse'}</td>
+              <td className={td}>
+                <button
+                  className="opacity-50 hover:text-coral hover:opacity-100"
+                  onClick={(e) => { e.stopPropagation(); onRemove(f.id); }}
+                >
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Scroll>
+  );
+}
+
+export function PrimersTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+  const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
+  if (doc.primers.length === 0) return <Empty>No primers yet. Select a region and add one.</Empty>;
+  return (
+    <Scroll>
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr>
+            <th className={th}>Name</th>
+            <th className={th}>Sequence</th>
+            <th className={th}>Length</th>
+            <th className={th}>GC</th>
+            <th className={th}>Tm</th>
+            <th className={th}>Binds</th>
+            <th className={th} />
+          </tr>
+        </thead>
+        <tbody>
+          {doc.primers.map((p) => {
+            const hits = bindings.filter((b) => b.primerId === p.id);
+            return (
+              <tr key={p.id} className="hover:bg-current/5">
+                <td className={td}>{p.name}</td>
+                <td className={`${td} seq-mono`}>{p.sequence}</td>
+                <td className={td}>{p.sequence.length} nt</td>
+                <td className={td}>{(gcContent(p.sequence) * 100).toFixed(0)}%</td>
+                <td className={td}>{meltingTemp(p.sequence).toFixed(1)} °C</td>
+                <td className={td}>
+                  {hits.length === 0 ? (
+                    <span className="opacity-50">no site</span>
+                  ) : (
+                    hits.map((b, i) => (
+                      <button
+                        key={i}
+                        className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
+                        onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand })}
+                      >
+                        {`${formatBases(b.start + 1)} ${b.strand === 1 ? '→' : '←'}`}
+                      </button>
+                    ))
+                  )}
+                </td>
+                <td className={td}>
+                  <button className="opacity-50 hover:text-coral hover:opacity-100" onClick={() => onRemove(p.id)}>
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <Note>Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt.</Note>
+    </Scroll>
+  );
+}
+
+export function HistoryList({ doc }: { doc: DnaSequence }) {
+  if (doc.history.length === 0) {
+    return <Empty>Nothing recorded yet. Cloning steps appear here with the construct they produced.</Empty>;
+  }
+  return (
+    <Scroll>
+      <ol className="p-4">
+        {doc.history.map((step, i) => (
+          <li key={step.id} className="relative mb-4 border-l border-current/20 pl-5">
+            <span className="absolute top-1 -left-[5px] h-2.5 w-2.5 rounded-full bg-teal" />
+            <div className="text-[11px] uppercase tracking-wide opacity-50">{step.kind.replace(/-/g, ' ')}</div>
+            <div className="mt-0.5">{step.description}</div>
+            <div className="mt-0.5 text-[11px] opacity-45">
+              {new Date(step.at).toLocaleString()} {i === doc.history.length - 1 ? '· most recent' : ''}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Scroll>
+  );
+}
+
+export function SelectionBar({ doc, selection }: { doc: DnaSequence; selection: Selection | null }) {
+  if (!selection) {
+    return (
+      <span className="opacity-55">
+        {`${formatBases(doc.seq.length)} bp · ${doc.topology} · ${(gcContent(doc.seq) * 100).toFixed(1)}% GC`}
+      </span>
+    );
+  }
+  const length = selection.end - selection.start;
+  const region = subsequence(doc, selection.start, selection.end);
+  return (
+    <span>
+      {`${formatBases(selection.start + 1)}–${formatBases(selection.end)} · ${formatBases(length)} bp · `}
+      {`${(gcContent(region) * 100).toFixed(1)}% GC · Tm ${meltingTemp(region).toFixed(1)} °C`}
+    </span>
+  );
+}
+
+function Scroll({ children }: { children: React.ReactNode }) {
+  return <div className="h-full overflow-auto">{children}</div>;
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <div className="p-6 text-sm opacity-60">{children}</div>;
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return <p className="px-3 py-2 text-[11px] opacity-45">{children}</p>;
+}

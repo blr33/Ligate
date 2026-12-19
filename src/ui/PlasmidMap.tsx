@@ -1,0 +1,230 @@
+import { useMemo } from 'react';
+import type { CutSite } from '../core/enzymes';
+import { groupByEnzyme } from '../core/enzymes';
+import type { DnaSequence, Feature } from '../core/types';
+import { featureColor } from '../core/types';
+import type { Selection } from '../state/store';
+import { angleFor, arcArrowPath, formatBases, layoutLabels, polar } from './geometry';
+
+interface Props {
+  doc: DnaSequence;
+  cutSites: CutSite[];
+  onlyUniqueCutters: boolean;
+  selection: Selection | null;
+  onSelect: (selection: Selection | null) => void;
+}
+
+const SIZE = 620;
+const CX = SIZE / 2;
+const CY = SIZE / 2;
+const BACKBONE = 170;
+const TRACK = 16;
+
+export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
+  const n = doc.seq.length;
+  const circular = doc.topology === 'circular';
+
+  const visibleSites = useMemo(() => {
+    if (!onlyUniqueCutters) return cutSites;
+    const grouped = groupByEnzyme(cutSites);
+    return [...grouped.values()].filter((list) => list.length === 1).flat();
+  }, [cutSites, onlyUniqueCutters]);
+
+  const rings = useMemo(() => assignRings(doc.features, n), [doc.features, n]);
+
+  const featureLabels = useMemo(
+    () =>
+      layoutLabels(
+        doc.features.map((f) => ({ item: f, angle: angleFor((f.start + f.end) / 2, n) })),
+        CY,
+        BACKBONE + 40,
+        15,
+        { top: 24, bottom: SIZE - 24 },
+      ),
+    [doc.features, n],
+  );
+
+  const siteLabels = useMemo(
+    () =>
+      layoutLabels(
+        visibleSites.map((s) => ({ item: s, angle: angleFor(s.topCut, n) })),
+        CY,
+        BACKBONE + 92,
+        14,
+        { top: 16, bottom: SIZE - 16 },
+      ),
+    [visibleSites, n],
+  );
+
+  if (n === 0) {
+    return <EmptyMap name={doc.name} />;
+  }
+
+  return (
+    <svg
+      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      className="h-full w-full"
+      role="img"
+      aria-label={`${circular ? 'Circular' : 'Linear'} map of ${doc.name}`}
+      onClick={() => onSelect(null)}
+    >
+      {/* backbone */}
+      {circular ? (
+        <circle cx={CX} cy={CY} r={BACKBONE} fill="none" stroke="currentColor" strokeWidth={3} opacity={0.35} />
+      ) : (
+        <line x1={CX - BACKBONE} y1={CY} x2={CX + BACKBONE} y2={CY} stroke="currentColor" strokeWidth={3} opacity={0.35} />
+      )}
+
+      {/* the origin tick, at 12 o'clock */}
+      {circular && (
+        <line x1={CX} y1={CY - BACKBONE - 8} x2={CX} y2={CY - BACKBONE + 8} stroke="currentColor" strokeWidth={2} opacity={0.5} />
+      )}
+
+      {selection && <SelectionArc selection={selection} length={n} />}
+
+      {doc.features.map((f) => {
+        const ring = rings.get(f.id) ?? 0;
+        const rOuter = BACKBONE + TRACK / 2 + ring * (TRACK + 3);
+        const rInner = rOuter - TRACK;
+        const a0 = angleFor(f.start, n);
+        const a1 = angleFor(f.end, n);
+        return (
+          <path
+            key={f.id}
+            d={arcArrowPath(CX, CY, rInner, rOuter, a0, a1, f.strand)}
+            fill={featureColor(f)}
+            opacity={0.9}
+            className="cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect({ start: f.start, end: f.end, strand: f.strand });
+            }}
+          >
+            <title>{`${f.name} (${f.type}) ${f.start + 1}–${f.end}`}</title>
+          </path>
+        );
+      })}
+
+      {featureLabels.map(({ item, angle, y, side }) => {
+        const anchor = polar(CX, CY, BACKBONE + 26, angle);
+        const x = side === 'right' ? CX + BACKBONE + 56 : CX - BACKBONE - 56;
+        return (
+          <g key={`label-${item.id}`} className="pointer-events-none">
+            <polyline
+              points={`${anchor.x},${anchor.y} ${x + (side === 'right' ? -10 : 10)},${y}`}
+              fill="none"
+              stroke={featureColor(item)}
+              strokeWidth={1}
+              opacity={0.5}
+            />
+            <text
+              x={x}
+              y={y}
+              dominantBaseline="middle"
+              textAnchor={side === 'right' ? 'start' : 'end'}
+              fontSize={11}
+              fill="currentColor"
+            >
+              {item.name}
+            </text>
+          </g>
+        );
+      })}
+
+      {siteLabels.map(({ item, angle, y, side }) => {
+        const tickFrom = polar(CX, CY, BACKBONE - 10, angle);
+        const tickTo = polar(CX, CY, BACKBONE + 4, angle);
+        const x = side === 'right' ? CX + BACKBONE + 128 : CX - BACKBONE - 128;
+        return (
+          <g key={`site-${item.enzyme.name}-${item.topCut}`}>
+            <line x1={tickFrom.x} y1={tickFrom.y} x2={tickTo.x} y2={tickTo.y} stroke="currentColor" strokeWidth={1} opacity={0.6} />
+            <polyline
+              points={`${polar(CX, CY, BACKBONE + 6, angle).x},${polar(CX, CY, BACKBONE + 6, angle).y} ${x + (side === 'right' ? -6 : 6)},${y}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={0.75}
+              opacity={0.22}
+            />
+            <text
+              x={x}
+              y={y}
+              dominantBaseline="middle"
+              textAnchor={side === 'right' ? 'start' : 'end'}
+              fontSize={10}
+              fill="currentColor"
+              opacity={0.8}
+              className="cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect({ start: item.topCut, end: item.topCut + item.enzyme.size, strand: 1 });
+              }}
+            >
+              {`${item.enzyme.name} (${formatBases(item.topCut + 1)})`}
+            </text>
+          </g>
+        );
+      })}
+
+      <text x={CX} y={CY - 8} textAnchor="middle" fontSize={17} fontWeight={600} fill="currentColor">
+        {doc.name}
+      </text>
+      <text x={CX} y={CY + 14} textAnchor="middle" fontSize={12} fill="currentColor" opacity={0.65}>
+        {`${formatBases(n)} bp`}
+      </text>
+      <text x={CX} y={CY + 32} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.45}>
+        {circular ? 'circular' : 'linear'}
+      </text>
+    </svg>
+  );
+}
+
+function SelectionArc({ selection, length }: { selection: Selection; length: number }) {
+  const a0 = angleFor(selection.start, length);
+  const a1 = angleFor(selection.end, length);
+  const large = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
+  const p0 = polar(CX, CY, BACKBONE, a0);
+  const p1 = polar(CX, CY, BACKBONE, a1);
+  if (selection.end - selection.start >= length) {
+    return <circle cx={CX} cy={CY} r={BACKBONE} fill="none" stroke="var(--color-teal)" strokeWidth={9} opacity={0.35} />;
+  }
+  return (
+    <path
+      d={`M${p0.x} ${p0.y} A${BACKBONE} ${BACKBONE} 0 ${large} 1 ${p1.x} ${p1.y}`}
+      fill="none"
+      stroke="var(--color-teal)"
+      strokeWidth={9}
+      opacity={0.35}
+    />
+  );
+}
+
+function EmptyMap({ name }: { name: string }) {
+  return (
+    <div className="flex h-full items-center justify-center text-sm opacity-60">
+      {name} has no sequence yet.
+    </div>
+  );
+}
+
+/**
+ * Put overlapping features on separate rings so none is hidden behind another.
+ * Features are swept in positional order, which is what makes the first free
+ * ring the right one; sorting by size instead would scatter them.
+ */
+function assignRings(features: Feature[], length: number): Map<string, number> {
+  const ringEnds: number[] = [];
+  const out = new Map<string, number>();
+  const ordered = [...features].sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const f of ordered) {
+    const end = Math.min(f.end, f.start + length);
+    let ring = ringEnds.findIndex((e) => e <= f.start);
+    if (ring === -1) {
+      ring = ringEnds.length;
+      ringEnds.push(end);
+    } else {
+      ringEnds[ring] = end;
+    }
+    out.set(f.id, ring);
+  }
+  return out;
+}
