@@ -106,11 +106,15 @@
       note.textContent = 'Windows installer (.exe), 64-bit.';
     } else if (/Linux/i.test(ua) && !/Android/i.test(ua)) {
       label.textContent = 'Download for Linux';
-      note.textContent = 'AppImage and .deb builds are on the releases page.';
+      note.textContent = 'Linux builds are not available yet; Mac and Windows installers are on the releases page.';
     } else {
       label.textContent = 'Go to downloads';
     }
-    document.getElementById('download').href = base;
+    // Link straight to the file, so the Mac download is the .dmg itself.
+    document.getElementById('download').href =
+      isMac ? base + '/download/Ligate-macOS.dmg'
+      : isWindows ? base + '/download/Ligate-Windows-Setup.exe'
+      : base;
 
     /** Apple does not report the chip directly, so this asks the GPU renderer string. */
     function appleSilicon() {
