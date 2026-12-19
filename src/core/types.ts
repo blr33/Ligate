@@ -58,6 +58,21 @@ export const FEATURE_TYPE_COLORS: Record<string, string> = {
   protein_bind: '#9B8DF0',
 };
 
+const DEFAULT_COLOR = '#8C9BB5';
+
+/**
+ * A hex colour, and nothing else. Feature colours come out of files that
+ * other people wrote, and these values are handed to CSS and SVG. A value
+ * such as `url(https://example.com/pixel.png)` in a `background` would make
+ * the app fetch that address and tell its owner the file had been opened,
+ * so anything that is not plainly a colour is discarded.
+ */
+export function sanitizeColor(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed) ? trimmed : undefined;
+}
+
 export function featureColor(f: Feature): string {
-  return f.color ?? FEATURE_TYPE_COLORS[f.type] ?? '#8C9BB5';
+  return sanitizeColor(f.color) ?? FEATURE_TYPE_COLORS[f.type] ?? DEFAULT_COLOR;
 }

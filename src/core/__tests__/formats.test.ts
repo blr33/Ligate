@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseFasta, toFasta } from '../fasta';
 import { parseGenBank, parseLocation, toGenBank } from '../genbank';
+import { featureColor } from '../types';
 
 describe('FASTA', () => {
   it('parses several records', () => {
@@ -78,5 +79,43 @@ describe('GenBank', () => {
     expect(again?.topology).toBe('circular');
     expect(again?.features.map((f) => [f.name, f.start, f.end, f.strand]))
       .toEqual(original?.features.map((f) => [f.name, f.start, f.end, f.strand]));
+  });
+});
+
+describe('untrusted file content', () => {
+  const hostile = `LOCUS       pEvil                     40 bp ds-DNA     circular SYN 19-DEC-2026
+FEATURES             Location/Qualifiers
+     misc_feature    1..10
+                     /label="tracker"
+                     /ApEinfo_fwdcolor="url(https://tracker.example/pixel.png)"
+     misc_feature    11..20
+                     /label="polluter"
+                     /__proto__="owned"
+ORIGIN
+        1 atgcatgcat ggctagctaa cccgggtttt aaaaccccgg
+//
+`;
+
+  it('discards a colour that is not a colour, so nothing is fetched', () => {
+    const [s] = parseGenBank(hostile);
+    expect(s?.features[0]?.color).toBeUndefined();
+    expect(featureColor(s!.features[0]!)).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('keeps a real hex colour', () => {
+    const [s] = parseGenBank(hostile.replace('url(https://tracker.example/pixel.png)', '#1A2B3C'));
+    expect(s?.features[0]?.color).toBe('#1A2B3C');
+  });
+
+  it('does not let a qualifier reach Object.prototype', () => {
+    parseGenBank(hostile);
+    expect(({} as Record<string, unknown>)['owned']).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'owned')).toBe(false);
+  });
+
+  it('does not read inherited properties as qualifiers', () => {
+    const [s] = parseGenBank(hostile);
+    // 'constructor' exists on every ordinary object; a null-prototype map has none.
+    expect(s?.features[1]?.notes?.['constructor']).toBeUndefined();
   });
 });

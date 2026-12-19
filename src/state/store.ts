@@ -6,6 +6,9 @@ import { parseGenBank } from '../core/genbank';
 import type { DnaSequence, Feature, Primer, Strand } from '../core/types';
 import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology } from '../core/sequence';
 
+/** Roughly 50 MB of sequence text, far beyond any ordinary plasmid file. */
+const MAX_FILE_CHARACTERS = 50_000_000;
+
 export type ViewTab = 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'history';
 export type Theme = 'light' | 'dark';
 
@@ -80,6 +83,11 @@ export const useStore = create<AppState>((set, get) => ({
     set((s) => ({ documents: [...s.documents, doc], activeId: doc.id, selection: null })),
 
   openFromText: (name, text) => {
+    // A file from elsewhere should not be able to wedge the app by being huge.
+    if (text.length > MAX_FILE_CHARACTERS) {
+      set({ statusMessage: `${name} is too large to open (over ${MAX_FILE_CHARACTERS / 1e6} million characters).` });
+      return 0;
+    }
     const trimmed = text.trimStart();
     const parsed = trimmed.startsWith('>') ? parseFasta(text) : parseGenBank(text);
     const docs = parsed.length > 0 ? parsed : [{ ...emptySequence(name), id: newId('seq') }];

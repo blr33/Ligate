@@ -1,13 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions the main window needs",
-  "windows": ["main"],
+  "description": "Permissions the main window needs. Files are opened and saved through the web file input and a download, so the app needs no file system permission; add one with an explicit scope if that changes.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
-    "core:default",
-    "dialog:default",
-    "fs:default",
-    "fs:allow-read-text-file",
-    "fs:allow-write-text-file"
+    "core:default"
   ]
 }

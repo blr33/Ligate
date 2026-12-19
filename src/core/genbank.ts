@@ -1,3 +1,4 @@
+import { sanitizeColor } from './types';
 import type { DnaSequence, Feature, Strand } from './types';
 import { emptySequence, newId, normalizeSeq } from './sequence';
 
@@ -119,7 +120,7 @@ function parseFeatureTable(lines: string[], seqLength: number): Feature[] {
         end: loc.end,
         strand: loc.strand,
         wraps: loc.wraps,
-        color: notes['ApEinfo_fwdcolor'] ?? notes['color'],
+        color: sanitizeColor(notes['ApEinfo_fwdcolor'] ?? notes['color']),
         notes,
       });
     }
@@ -148,11 +149,16 @@ function parseFeatureTable(lines: string[], seqLength: number): Feature[] {
 }
 
 function parseQualifiers(raw: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
+  // A null prototype, because the keys come from the file: without it a
+  // qualifier called __proto__ or constructor would reach Object.prototype,
+  // and a lookup such as notes['constructor'] would find something that was
+  // never in the file.
+  const out: Record<string, string> = Object.create(null);
   for (const q of raw) {
     const m = /^\/([^=]+)=?(.*)$/.exec(q);
     if (!m) continue;
     const key = m[1] as string;
+    if (key === '__proto__') continue;
     let value = (m[2] as string).trim();
     if (value.startsWith('"')) value = value.slice(1);
     if (value.endsWith('"')) value = value.slice(0, -1);
