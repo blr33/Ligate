@@ -1,0 +1,11 @@
+{
+  "name": "Ligate",
+  "tagline": "Open-source plasmid and DNA sequence design",
+  "bundleId": "org.ligate.app",
+  "colors": {
+    "navy": "#16213E",
+    "coral": "#FF6B57",
+    "amber": "#FFB627",
+    "teal": "#22C3A6"
+  }
+}
