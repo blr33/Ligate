@@ -46,7 +46,11 @@ def word(text, x, baseline, size, fill):
     return f'<path d="{" ".join(parts)}" fill="{fill}"/>', idot, x + pen_x*k
 
 open(f"{OUT}/ligate-icon.svg","w").write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">\n{mark()}\n</svg>\n')
-p, idot, end = word("lıgate", 150, 92, 84, NAVY)
-open(f"{OUT}/ligate-logo.svg","w").write(
-  f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {int(end)+24} 128" width="{int(end)+24}" height="128">\n'
-  f'{mark(8,8,112/512)}\n{p}\n<circle cx="{idot:.1f}" cy="{92-84*0.70:.1f}" r="{84*0.075:.1f}" fill="{CORAL}"/>\n</svg>\n')
+
+# Two lockups: a navy wordmark for light backgrounds and a white one for dark.
+# The tile is the same in both, because it carries its own navy background.
+for suffix, ink in (("", NAVY), ("-dark", WHITE)):
+    p, idot, end = word("lıgate", 150, 92, 84, ink)
+    open(f"{OUT}/ligate-logo{suffix}.svg", "w").write(
+      f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {int(end)+24} 128" width="{int(end)+24}" height="128">\n'
+      f'{mark(8,8,112/512)}\n{p}\n<circle cx="{idot:.1f}" cy="{92-84*0.70:.1f}" r="{84*0.075:.1f}" fill="{CORAL}"/>\n</svg>\n')
