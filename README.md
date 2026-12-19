@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="branding/ligate-logo.svg" alt="Ligate" width="320">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/ligate-logo-dark.svg">
+    <img src="branding/ligate-logo.svg" alt="Ligate" width="320">
+  </picture>
 </p>
 
 <p align="center"><strong>A free, open-source desktop app for plasmid and DNA sequence design.</strong></p>
