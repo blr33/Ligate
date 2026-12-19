@@ -3,3 +3,7 @@ dist/
 target/
 .DS_Store
 *.log
+
+dist/
+test-results/
+playwright-report/

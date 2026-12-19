@@ -10,34 +10,55 @@ It is organised the way bench scientists already expect, so there is little to r
 
 ## Status
 
-Early. The brief and the brand are set; the application is being scaffolded.
+Version 0.1 is being built. The sequence core and the interface are in place; the
+desktop installers are produced by CI and have not been published yet.
 
-## What version 0.1 will do
+### Working now
 
-- Read and write FASTA and GenBank files; read SnapGene `.dna` files
-- Circular and linear maps drawn to scale, with features as arrows and non-colliding labels
-- Sequence view with all reading frames translated, selection synced to the map
-- Restriction site display from REBASE, filtered by unique cutters or by supplier
-- Feature editing by hand, plus auto-annotation against an open feature set
-- Primer entry with melting temperature and binding-site checking
-- Restriction cloning end to end, recorded in a readable history
-- Command palette, light and dark themes, macOS and Windows installers
+- Circular and linear maps, drawn to scale, with features as arrows on non-overlapping
+  rings and labels placed so they do not collide
+- Sequence view with both strands, selectable by dragging, and each coding feature
+  translated in its own reading frame
+- Restriction sites from REBASE: 612 commercially available enzymes, with a
+  unique-cutter filter and a searchable enzyme-set chooser
+- Features and primers, with melting temperature and binding sites, including primers
+  whose 5' end does not anneal
+- Restriction cloning end to end, with the step recorded in a readable history
+- FASTA and GenBank reading and writing
+- The full menu bar, with commands that are not built yet greyed out, plus a command
+  palette that searches all of them
 
-Later milestones: Gibson and Golden Gate assembly, alignment and chromatograms,
-gel simulation, batch operations.
+### Not built yet
+
+Undo, editing bases in place, Gibson and Golden Gate assembly, PCR, mutagenesis,
+alignment, chromatograms, gel simulation, auto-annotation and batch operations. Each
+has a menu entry already, so the shape of the application is visible from the start.
+
+## Developing
+
+```sh
+npm install
+npm run dev      # the interface in a browser
+npm test         # unit tests for the sequence core
+npm run e2e      # end-to-end tests
+npm run tauri dev  # the desktop app (needs the Rust toolchain)
+```
+
+The sequence logic lives in `src/core` and has no interface dependencies, so it can be
+tested on its own. Melting temperatures are checked against Biopython to two decimal
+places; restriction cut geometry is checked on both strands and across a circular origin.
 
 ## Stack
 
 TypeScript throughout. React with Vite and Tailwind for the interface, Tauri for the
-desktop shell, Vitest for unit tests and Playwright for end-to-end tests. The sequence
-logic lives in its own package with no interface dependencies.
+desktop shell, Vitest for unit tests and Playwright for end-to-end tests.
 
 ## Relationship to other software
 
 Ligate is an independent project. It is not affiliated with, endorsed by, or derived
 from any commercial sequence-editing product. It contains none of their code, artwork,
-help text, or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/)
-and feature annotations from open data sets.
+help text, or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/),
+by way of the table generated for [Biopython](https://biopython.org/).
 
 ## License
 
