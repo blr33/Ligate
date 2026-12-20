@@ -271,7 +271,9 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
       else out.push([draw]);
     }
     return out;
-  }, [visible.map((d) => d.id).join(','), start, end]);
+    // The name is part of the layout, so a primer renamed in the repository
+    // has to be laid out again, not only redrawn.
+  }, [visible.map((d) => `${d.id}:${d.name}:${d.start}:${d.end}`).join('|'), start, end]);
 
   if (rows.length === 0) return null;
 

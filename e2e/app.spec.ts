@@ -426,3 +426,74 @@ test('imports primers pasted from a spreadsheet', async ({ page }) => {
   await expect(page.getByText('2 kept')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'M13 fwd', exact: true })).toBeVisible();
 });
+
+test('searches every file by pasted bases, not just by name', async ({ page }) => {
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const search = page.getByRole('complementary', { name: 'Search' });
+  await search.getByLabel('Search everything').fill('GAATTCGAGCTCGGTACC');
+  await expect(search.getByText(/2 matches in 1 file, on both strands/)).toBeVisible();
+  await search.getByRole('button', { name: /forward strand, bases/ }).click();
+  // Opening a hit selects those bases on the sequence map.
+  await expect(page.getByText(/18 bp · 55.6% GC/)).toBeVisible();
+
+  await search.getByLabel('Search everything').fill('lac');
+  await expect(search.getByRole('button', { name: /lac promoter, promoter/ })).toBeVisible();
+});
+
+test('undoes an edit to the sequence, and redoes it', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Sequence' }).click();
+  await page.getByRole('menuitem', { name: 'Insert Bases…' }).click();
+  await page.getByLabel('Bases to insert').fill('GGGGGGGG');
+  await page.getByRole('button', { name: 'Insert' }).click();
+  // The file list carries the length, which the status line does not once it
+  // is showing what just happened.
+  const files = page.getByRole('complementary').first();
+  await expect(files.getByText('1,086 bp')).toBeVisible();
+
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('menuitem', { name: 'Undo' }).click();
+  await expect(files.getByText('1,078 bp')).toBeVisible();
+
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('menuitem', { name: 'Redo' }).click();
+  await expect(files.getByText('1,086 bp')).toBeVisible();
+});
+
+test('a primer edited in the repository changes on the sequence too', async ({ page }) => {
+  await page.getByRole('button', { name: 'Primers', exact: true }).click();
+  await page.getByLabel('New primer name').fill('oBLR10');
+  await page.getByLabel('New primer sequence').fill('TTTACACTTTATGCTTCCGGCTCG');
+  await page.getByRole('button', { name: 'add', exact: true }).click();
+  await page.getByRole('button', { name: 'add to sequence' }).click();
+
+  // Renaming the repository entry renames it wherever it is used.
+  await page.getByLabel('Name of oBLR10').fill('oBLR11');
+  await expect(page.getByLabel('Name of oBLR11')).toHaveValue('oBLR11');
+  // The sequence carries the same primer, not a copy, so its name follows.
+  await expect(page.getByRole('cell', { name: 'oBLR11', exact: true }).first()).toBeVisible();
+  await expect(page.getByText('oBLR11 →').first()).toBeVisible();
+});
+
+test('orders primers the way their names read', async ({ page }) => {
+  await page.getByRole('button', { name: 'Primers', exact: true }).click();
+  for (const [name, seq] of [['oBLR9', 'AAAACCCCGGGGTTTTAAAA'], ['oBLR215', 'CCCCGGGGTTTTAAAACCCC'], ['oBLR10', 'GGGGTTTTAAAACCCCGGGG']]) {
+    await page.getByLabel('New primer name').fill(name as string);
+    await page.getByLabel('New primer sequence').fill(seq as string);
+    await page.getByRole('button', { name: 'add', exact: true }).click();
+  }
+  const names = await page.locator('input[aria-label^="Name of "]').evaluateAll(
+    (inputs) => inputs.map((i) => (i as HTMLInputElement).value),
+  );
+  expect(names).toEqual(['oBLR9', 'oBLR10', 'oBLR215']);
+});
+
+test('shows where a cloned sequence came from, with a link back', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Sequence' }).click();
+  await page.getByRole('menuitem', { name: 'Translate to Protein…' }).click();
+  await page.getByRole('button', { name: 'Create protein' }).click();
+  await expect(page.getByText(/Translated from pDemo/)).toBeVisible();
+  // The protein says which sequence it came from, and the name is a link back.
+  await page.getByRole('paragraph').filter({ hasText: 'Made by translated from' })
+    .getByRole('button', { name: 'pDemo' }).click();
+  await expect(page.getByRole('button', { name: 'Sequence map' })).toBeVisible();
+});

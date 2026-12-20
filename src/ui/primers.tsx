@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { COMMON_ENZYMES, enzymeByName } from '../core/enzymes';
 import { oligosToCsv, oligosToPrimers, parseOligoTable } from '../core/oligos';
 import { designPrimerPair, findBindings, meltingTemp, type PrimerCandidate } from '../core/primers';
-import { gcContent } from '../core/sequence';
+import { gcContent, normalizeSeq } from '../core/sequence';
+import { sortByName } from '../core/sort';
 import type { DnaSequence, Primer, Strand } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
@@ -336,39 +337,76 @@ export function ImportOligosDialog({ onClose, onImport }: {
 }
 
 /**
- * The repository itself: every primer kept outside a sequence, with whether it
- * binds the sequence now open.
+ * The repository: one table for the whole app, a row per primer. Rows are
+ * kept in the order a person reads names, so oBLR215 sits between oBLR214
+ * and oBLR216 whenever it was added. A name or a sequence can be corrected
+ * here and every map using that primer follows, because it is the same
+ * primer rather than a copy. A table of primers can be dropped straight on.
  */
-export function PrimerLibrary({ doc, oligos, onAddToDocument, onRemove, onImport, onExport, onSelect }: {
+export function PrimerLibrary({ doc, oligos, onUse, onChange, onRemove, onAdd, onImportText, onExport, onSelect }: {
   doc: DnaSequence | null;
   oligos: Primer[];
-  onAddToDocument: (primer: Primer) => void;
+  onUse: (oligoId: string) => void;
+  onChange: (id: string, changes: { name?: string; sequence?: string }) => void;
   onRemove: (id: string) => void;
-  onImport: () => void;
+  onAdd: (name: string, sequence: string) => void;
+  onImportText: (text: string) => void;
   onExport: () => void;
   onSelect: (selection: Selection) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [showAdded, setShowAdded] = useState(true);
+  const [draftName, setDraftName] = useState('');
+  const [draftSequence, setDraftSequence] = useState('');
+  const [dropping, setDropping] = useState(false);
+
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return oligos.filter((o) => o.name.toLowerCase().includes(needle) || o.sequence.toLowerCase().includes(needle));
+    const matching = oligos.filter(
+      (o) => o.name.toLowerCase().includes(needle) || o.sequence.toLowerCase().includes(needle),
+    );
+    return sortByName(matching, (o) => o.name);
   }, [oligos, query]);
 
   const bindings = useMemo(() => (doc ? findBindings(doc, shown) : []), [doc, shown]);
+  const cleanDraft = normalizeSeq(draftSequence).replace(/U/g, 'T');
+
+  const add = () => {
+    if (cleanDraft === '') return;
+    onAdd(draftName.trim() === '' ? `Oligo ${oligos.length + 1}` : draftName.trim(), cleanDraft);
+    setDraftName('');
+    setDraftSequence('');
+  };
 
   return (
-    <section className="border-t border-current/10">
-      <header className="flex items-center gap-2 px-3 py-2">
+    <section
+      className={`border-t border-current/10 ${dropping ? 'bg-teal/10' : ''}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={async (e) => {
+        const file = e.dataTransfer.files[0];
+        setDropping(false);
+        if (!file) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onImportText(await file.text());
+      }}
+    >
+      <header className="flex flex-wrap items-center gap-2 px-3 py-2">
         <h2 className="font-medium">Primer repository</h2>
         <span className="opacity-55">{`${oligos.length} kept`}</span>
         <input
-          className="ml-auto w-44 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
+          className="ml-auto w-40 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
           placeholder="Search primers"
+          aria-label="Search primers"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="rounded border border-current/20 px-2 py-1 text-[12px] hover:bg-current/10" onClick={onImport}>
-          Import…
+        <button
+          className="rounded border border-current/20 px-2 py-1 text-[12px] hover:bg-current/10"
+          onClick={() => setShowAdded((on) => !on)}
+        >
+          {showAdded ? 'Hide dates' : 'Show dates'}
         </button>
         <button
           className="rounded border border-current/20 px-2 py-1 text-[12px] hover:bg-current/10 disabled:opacity-40"
@@ -379,69 +417,131 @@ export function PrimerLibrary({ doc, oligos, onAddToDocument, onRemove, onImport
         </button>
       </header>
 
-      {oligos.length === 0 ? (
-        <p className="px-3 pb-3 opacity-60">
-          Nothing kept yet. Import a list from a spreadsheet, or tick the box in the primer wizard to keep
-          a pair here as well as on the sequence.
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr className="opacity-60">
+            <th className="px-3 py-1 text-left font-medium">Name</th>
+            <th className="px-3 py-1 text-left font-medium">Sequence</th>
+            <th className="px-3 py-1 text-left font-medium">Length</th>
+            <th className="px-3 py-1 text-left font-medium">Tm</th>
+            {showAdded && <th className="px-3 py-1 text-left font-medium">Added</th>}
+            <th className="px-3 py-1 text-left font-medium">On this sequence</th>
+            <th className="px-3 py-1" />
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((primer) => {
+            const hits = bindings.filter((b) => b.primerId === primer.id);
+            const already = doc?.primers.some((p) => p.oligoId === primer.id || p.sequence === primer.sequence) ?? false;
+            return (
+              <tr key={primer.id} className="border-t border-current/10 hover:bg-current/5">
+                <td className="px-1 py-1">
+                  <input
+                    className="w-full bg-transparent px-2 py-0.5 outline-none focus:bg-teal/10"
+                    aria-label={`Name of ${primer.name}`}
+                    value={primer.name}
+                    onChange={(e) => onChange(primer.id, { name: e.target.value })}
+                  />
+                </td>
+                <td className="px-1 py-1">
+                  <input
+                    className="seq-mono w-full bg-transparent px-2 py-0.5 outline-none focus:bg-teal/10"
+                    aria-label={`Sequence of ${primer.name}`}
+                    value={primer.sequence}
+                    onChange={(e) => onChange(primer.id, { sequence: normalizeSeq(e.target.value).replace(/U/g, 'T') })}
+                  />
+                </td>
+                <td className="px-3 py-1 whitespace-nowrap">{primer.sequence.length} nt</td>
+                <td className="px-3 py-1 whitespace-nowrap">{meltingTemp(primer.sequence).toFixed(1)} °C</td>
+                {showAdded && (
+                  <td className="px-3 py-1 whitespace-nowrap opacity-70">{formatAdded(primer.addedAt)}</td>
+                )}
+                <td className="px-3 py-1">
+                  {hits.length === 0 ? (
+                    <span className="opacity-50">no site</span>
+                  ) : (
+                    hits.map((b, i) => (
+                      <button
+                        key={i}
+                        className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
+                        onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand as Strand })}
+                      >
+                        {`${formatBases(b.start + 1)} ${b.strand === 1 ? '\u2192' : '\u2190'}`}
+                      </button>
+                    ))
+                  )}
+                </td>
+                <td className="px-3 py-1 text-right whitespace-nowrap">
+                  <button
+                    className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal disabled:no-underline disabled:opacity-40"
+                    disabled={doc === null || already}
+                    onClick={() => onUse(primer.id)}
+                  >
+                    {already ? 'on the sequence' : 'add to sequence'}
+                  </button>
+                  <button className="opacity-45 hover:opacity-100" aria-label={`Remove ${primer.name}`}
+                          onClick={() => onRemove(primer.id)}>
+                    ×
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+
+          <tr className="border-t border-current/10">
+            <td className="px-1 py-1">
+              <input
+                className="w-full bg-transparent px-2 py-0.5 outline-none focus:bg-teal/10"
+                placeholder="New primer name"
+                aria-label="New primer name"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+              />
+            </td>
+            <td className="px-1 py-1">
+              <input
+                className="seq-mono w-full bg-transparent px-2 py-0.5 outline-none focus:bg-teal/10"
+                placeholder="Paste its bases"
+                aria-label="New primer sequence"
+                value={draftSequence}
+                onChange={(e) => setDraftSequence(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+              />
+            </td>
+            <td className="px-3 py-1 opacity-55">{cleanDraft.length > 0 ? `${cleanDraft.length} nt` : ''}</td>
+            <td className="px-3 py-1 opacity-55">
+              {cleanDraft.length > 7 ? `${meltingTemp(cleanDraft).toFixed(1)} °C` : ''}
+            </td>
+            {showAdded && <td />}
+            <td />
+            <td className="px-3 py-1 text-right">
+              <button
+                className="underline decoration-dotted underline-offset-2 hover:text-teal disabled:no-underline disabled:opacity-40"
+                disabled={cleanDraft === ''}
+                onClick={add}
+              >
+                add
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {oligos.length === 0 && (
+        <p className="px-3 py-2 opacity-60">
+          Type a primer into the last row, or drop a .csv or .tsv file of names and sequences anywhere on this table.
+          Columns are worked out from the header, or from which one holds bases.
         </p>
-      ) : (
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="opacity-60">
-              <th className="px-3 py-1 text-left font-medium">Name</th>
-              <th className="px-3 py-1 text-left font-medium">Sequence</th>
-              <th className="px-3 py-1 text-left font-medium">Length</th>
-              <th className="px-3 py-1 text-left font-medium">Tm</th>
-              <th className="px-3 py-1 text-left font-medium">On this sequence</th>
-              <th className="px-3 py-1" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((primer) => {
-              const hits = bindings.filter((b) => b.primerId === primer.id);
-              const already = doc?.primers.some((p) => p.sequence === primer.sequence) ?? false;
-              return (
-                <tr key={primer.id} className="border-t border-current/10 hover:bg-current/5">
-                  <td className="px-3 py-1">{primer.name}</td>
-                  <td className="seq-mono px-3 py-1 break-all">{primer.sequence}</td>
-                  <td className="px-3 py-1">{primer.sequence.length} nt</td>
-                  <td className="px-3 py-1">{meltingTemp(primer.sequence).toFixed(1)} °C</td>
-                  <td className="px-3 py-1">
-                    {hits.length === 0 ? (
-                      <span className="opacity-50">no site</span>
-                    ) : (
-                      hits.map((b, i) => (
-                        <button
-                          key={i}
-                          className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
-                          onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand as Strand })}
-                        >
-                          {`${formatBases(b.start + 1)} ${b.strand === 1 ? '\u2192' : '\u2190'}`}
-                        </button>
-                      ))
-                    )}
-                  </td>
-                  <td className="px-3 py-1 text-right whitespace-nowrap">
-                    <button
-                      className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal disabled:no-underline disabled:opacity-40"
-                      disabled={doc === null || already}
-                      onClick={() => onAddToDocument(primer)}
-                    >
-                      {already ? 'on the sequence' : 'add to sequence'}
-                    </button>
-                    <button className="opacity-45 hover:opacity-100" aria-label={`Remove ${primer.name}`}
-                            onClick={() => onRemove(primer.id)}>
-                      ×
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       )}
     </section>
   );
+}
+
+function formatAdded(iso: string | undefined): string {
+  if (iso === undefined) return '\u2014';
+  const when = new Date(iso);
+  return globalThis.Number.isNaN(when.getTime()) ? '\u2014' : when.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
 export { oligosToCsv };

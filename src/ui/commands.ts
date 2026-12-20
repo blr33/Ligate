@@ -22,12 +22,16 @@ export interface CommandContext {
   isCircular: boolean;
   view: ViewTab;
   panel: PanelTab | null;
+  canUndo: boolean;
+  canRedo: boolean;
   showEnzymes: boolean;
   onlyUniqueCutters: boolean;
   showFrames: boolean;
   theme: 'light' | 'dark';
   actions: {
     newItem: () => void;
+    undo: () => void;
+    redo: () => void;
     duplicateItem: () => void;
     importSequences: () => void;
     insertBases: () => void;
@@ -101,8 +105,8 @@ export function buildMenus(ctx: CommandContext): Menu[] {
     {
       title: 'Edit',
       items: [
-        { id: 'edit.undo', label: 'Undo', shortcut: 'Mod+Z', enabled: false },
-        { id: 'edit.redo', label: 'Redo', shortcut: 'Mod+Shift+Z', enabled: false },
+        { id: 'edit.undo', label: 'Undo', shortcut: 'Mod+Z', run: a.undo, enabled: ctx.canUndo },
+        { id: 'edit.redo', label: 'Redo', shortcut: 'Mod+Shift+Z', run: a.redo, enabled: ctx.canRedo },
         { id: 'edit.copy', label: 'Copy', shortcut: 'Mod+C', run: a.copySelection, enabled: sel },
         { id: 'edit.paste', label: 'Paste Special…', shortcut: 'Mod+V', run: a.replaceSelection, enabled: doc },
         { id: 'edit.copyRevComp', label: 'Copy Reverse Complement', run: a.copyReverseComplement, enabled: sel, separatorBefore: true },
