@@ -33,17 +33,89 @@ export interface HistoryStep {
   parents?: string[];
 }
 
+/**
+ * What the sequence is meant to be, which decides how it is drawn and what
+ * can be done to it. `topology` still says whether the molecule is closed;
+ * an oligo is a short single strand, so it is always linear.
+ */
+export type MoleculeType = 'plasmid' | 'linear' | 'oligo';
+
 export interface DnaSequence {
   id: string;
+  /** Absent on records written before protein and notebook items existed. */
+  kind?: 'dna';
   name: string;
   /** Upper-case bases, IUPAC codes allowed. */
   seq: string;
   topology: Topology;
+  molecule?: MoleculeType;
   features: Feature[];
   primers: Primer[];
   history: HistoryStep[];
   description?: string;
 }
+
+/** A protein, held as its own item rather than as a view of some DNA. */
+export interface ProteinSequence {
+  id: string;
+  kind: 'protein';
+  name: string;
+  /** Upper-case one-letter residue codes. `*` marks a stop. */
+  seq: string;
+  /** Regions numbered in residues, not bases. */
+  features: Feature[];
+  history: HistoryStep[];
+  description?: string;
+  /** Where the protein came from, when it was translated here. */
+  translatedFrom?: { documentId: string; documentName: string; start: number; end: number; strand: Strand };
+}
+
+/** One block of a notebook entry: a run of text, or a table of results. */
+export type NoteBlock =
+  | { id: string; kind: 'text'; text: string }
+  | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][] };
+
+/** A notebook entry: dated text and tables, with the items it refers to. */
+export interface NotebookEntry {
+  id: string;
+  kind: 'notebook';
+  name: string;
+  blocks: NoteBlock[];
+  createdAt: string;
+  updatedAt: string;
+  /** Ids of sequences this entry is about. */
+  links: string[];
+}
+
+export type Item = DnaSequence | ProteinSequence | NotebookEntry;
+export type ItemKind = 'dna' | 'protein' | 'notebook';
+
+export function itemKind(item: Item): ItemKind {
+  return (item as { kind?: ItemKind }).kind ?? 'dna';
+}
+
+export function isDna(item: Item): item is DnaSequence {
+  return itemKind(item) === 'dna';
+}
+
+export function isProtein(item: Item): item is ProteinSequence {
+  return itemKind(item) === 'protein';
+}
+
+export function isNotebook(item: Item): item is NotebookEntry {
+  return itemKind(item) === 'notebook';
+}
+
+/** What a sequence is, for the sidebar and the status bar. */
+export function moleculeOf(doc: DnaSequence): MoleculeType {
+  return doc.molecule ?? (doc.topology === 'circular' ? 'plasmid' : 'linear');
+}
+
+export const MOLECULE_LABELS: Record<MoleculeType, string> = {
+  plasmid: 'Plasmid',
+  linear: 'Linear DNA',
+  oligo: 'Oligo',
+};
 
 export const FEATURE_TYPE_COLORS: Record<string, string> = {
   CDS: '#FF6B57',

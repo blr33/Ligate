@@ -8,6 +8,7 @@ import { optimizeCoding, parseCodonTable, usageFromSequences } from '../core/cod
 import { findGuides, findOffTargets, NUCLEASES, type Nuclease } from '../core/crispr';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
+import { alignReadsToTemplate, type MultipleAlignment, progressiveMsa } from '../core/msa';
 import {
   type AlignColumn, alignRead, coverageOf, describeAlignment, parseRead,
   type ReadAlignment, type SangerRead,
@@ -856,12 +857,15 @@ function AlignmentStrip({ columns, centre, span = 30 }: { columns: AlignColumn[]
   );
 }
 
-export function SangerDialog({ doc, onSelect, onClose }: {
+export function SangerDialog({ doc, onSelect, onSaveAlignment, onClose }: {
   doc: DnaSequence;
   onSelect: (selection: Selection) => void;
+  onSaveAlignment: (alignment: MultipleAlignment) => void;
   onClose: () => void;
 }) {
   const [reads, setReads] = useState<SangerRead[]>([]);
+  const [runName, setRunName] = useState(`${doc.name} sequencing`);
+  const [runAt, setRunAt] = useState(new Date().toISOString().slice(0, 10));
   const [problems, setProblems] = useState<string[]>([]);
   const [activeRead, setActiveRead] = useState<string | undefined>(undefined);
   const [activeColumn, setActiveColumn] = useState(0);
@@ -910,7 +914,20 @@ export function SangerDialog({ doc, onSelect, onClose }: {
           <button className={buttonClass} onClick={() => { setReads([]); setProblems([]); }} disabled={reads.length === 0}>
             Clear
           </button>
-          <button className={primaryButtonClass} onClick={onClose}>Close</button>
+          <button
+            className={primaryButtonClass}
+            disabled={placed.length === 0}
+            onClick={() => {
+              onSaveAlignment(alignReadsToTemplate(doc, reads, {
+                name: runName.trim() || `${doc.name} sequencing`,
+                ...(runAt === '' ? {} : { runAt }),
+              }));
+              onClose();
+            }}
+          >
+            Keep as an alignment
+          </button>
+          <button className={buttonClass} onClick={onClose}>Close</button>
         </>
       }
     >
@@ -990,6 +1007,18 @@ export function SangerDialog({ doc, onSelect, onClose }: {
           </table>
 
           <p className="mt-3 opacity-65">{coverageSentence}</p>
+
+          <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-current/10 pt-3">
+            <label className="block">
+              <span className="mb-1 block opacity-65">Name this run</span>
+              <input className={inputClass} value={runName} onChange={(e) => setRunName(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block opacity-65">Sequencing run date</span>
+              <input className={inputClass} type="date" value={runAt} onChange={(e) => setRunAt(e.target.value)} />
+            </label>
+            <p className="opacity-65">Kept alignments live under the Alignments tab.</p>
+          </div>
         </>
       )}
 
@@ -1404,6 +1433,95 @@ export function AssemblyDialog({ documents, mode: initialMode, onOpen, onClose }
             </p>
           )}
         </>
+      )}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Comparing sequences to each other
+ * ------------------------------------------------------------------ */
+
+export function CompareDialog({ documents, onSave, onClose }: {
+  documents: DnaSequence[];
+  onSave: (alignment: MultipleAlignment) => void;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => documents.slice(0, 2).map((d) => d.id));
+  const [name, setName] = useState('');
+  const [runAt, setRunAt] = useState('');
+  const [working, setWorking] = useState(false);
+
+  const chosen = picked
+    .map((id) => documents.find((d) => d.id === id))
+    .filter((d): d is DnaSequence => d !== undefined);
+  const total = chosen.reduce((sum, d) => sum + d.seq.length, 0);
+
+  const run = () => {
+    setWorking(true);
+    const alignment = progressiveMsa(
+      chosen.map((d) => ({ id: d.id, name: d.name, seq: d.seq })),
+      { ...(name.trim() === '' ? {} : { name: name.trim() }), ...(runAt === '' ? {} : { runAt }) },
+    );
+    setWorking(false);
+    onSave(alignment);
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="Compare sequences"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} disabled={chosen.length < 2 || working} onClick={run}>
+            {working ? 'Aligning…' : 'Align them'}
+          </button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        Tick two or more sequences to align to one another. Ligate builds a guide tree from the words
+        they share and then joins them, closest pair first, which is how Clustal and MAFFT work; this
+        is a plainer implementation than either and is not either of them. For laying sequencing reads
+        against a plasmid you already have, use Align Sequencing Reads… instead.
+      </p>
+
+      <ul className="mb-3">
+        {documents.map((d) => (
+          <li key={d.id} className="py-0.5">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.includes(d.id)}
+                onChange={() => setPicked((previous) =>
+                  previous.includes(d.id) ? previous.filter((p) => p !== d.id) : [...previous, d.id])}
+              />
+              <span>{d.name}</span>
+              <span className="opacity-65">{`${formatBases(d.seq.length)} bp`}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Name this alignment</span>
+          <input className={inputClass} value={name} placeholder="optional" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Sequencing run date</span>
+          <input className={inputClass} type="date" value={runAt} onChange={(e) => setRunAt(e.target.value)} />
+        </label>
+      </div>
+
+      {total > 8000 && (
+        <p className="text-amber">
+          {`That is ${formatBases(total)} bases in all. A full alignment compares every base with every `}
+          other, so this may take a few seconds; sequences over 5,000 bases are left out.
+        </p>
       )}
     </Modal>
   );

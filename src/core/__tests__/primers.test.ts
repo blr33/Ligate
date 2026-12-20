@@ -234,3 +234,39 @@ describe('findBindings with a 5′ tail', () => {
     expect(b[0]).toMatchObject({ start: 0, tail: 'GAATTC', mismatches: 4, overhang: 0 });
   });
 });
+
+describe('where a primer does not match', () => {
+  it('names the template positions the 5\u2019 tail covers but differs from', () => {
+    const template = 'TTTACACTTTATGCTTCCGGCTCGTATGTTGTGTGGAATTGTGAGCGGATAACAATTTCACACAGGA';
+    const doc: DnaSequence = {
+      id: 'd', name: 'd', seq: `AAAAAAAAAA${template}`, topology: 'linear',
+      features: [], primers: [makePrimer('tailed', `GAATTC${template.slice(0, 24)}`)], history: [],
+    };
+    const binding = findBindings(doc, doc.primers)[0];
+    expect(binding).toBeDefined();
+    if (!binding) return;
+    expect(binding.start).toBe(10);
+    expect(binding.mismatches).toBe(binding.mismatchPositions.length);
+    // The tail lies over the ten A's in front of the template.
+    expect(binding.tailStart).toBe(4);
+    expect(binding.tailEnd).toBe(10);
+    for (const position of binding.mismatchPositions) {
+      expect(position).toBeGreaterThanOrEqual(binding.tailStart);
+      expect(position).toBeLessThan(binding.tailEnd);
+      // Every reported position really does differ from the primer.
+      expect(doc.seq[position]).toBe('A');
+    }
+    // GAATTC against AAAAAA differs at G, T, T and C.
+    expect(binding.mismatchPositions).toEqual([4, 7, 8, 9]);
+  });
+
+  it('reports no mismatched positions for a primer that matches exactly', () => {
+    const doc: DnaSequence = {
+      id: 'd', name: 'd', seq: 'TTTACACTTTATGCTTCCGGCTCGTATGTTGTGTGGAATTGTGAGCGG', topology: 'linear',
+      features: [], primers: [makePrimer('clean', 'TTTACACTTTATGCTTCCGGCTCG')], history: [],
+    };
+    const binding = findBindings(doc, doc.primers)[0];
+    expect(binding?.mismatchPositions).toEqual([]);
+    expect(binding?.tailStart).toBe(binding?.tailEnd);
+  });
+});
