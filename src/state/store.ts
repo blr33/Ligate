@@ -22,10 +22,10 @@ export const VIEWS_BY_KIND = {
 } as const satisfies Record<string, readonly ViewTab[]>;
 
 /** The side panel: the tables that used to be views of their own. */
-export type PanelTab = 'features' | 'primers' | 'enzymes' | 'alignments' | 'history';
+export type PanelTab = 'features' | 'primers' | 'enzymes' | 'alignments' | 'history' | 'export';
 
-/** The right-hand bar, top to bottom, in Benchling's order: annotations, digests, primers, history, alignments. */
-export const PANEL_TABS: readonly PanelTab[] = ['features', 'enzymes', 'primers', 'history', 'alignments'];
+/** Panels in display order. */
+export const PANEL_TABS: readonly PanelTab[] = ['features', 'enzymes', 'primers', 'history', 'alignments', 'export'];
 export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
@@ -102,6 +102,7 @@ interface AppState {
   update: (id: string, change: (doc: DnaSequence) => DnaSequence) => void;
   addFeature: (feature: Omit<Feature, 'id'>) => void;
   removeFeature: (featureId: string) => void;
+  attachPrimers: (rows: Primer[]) => void;
   addPrimer: (primer: Omit<Primer, 'id'>) => void;
   removePrimer: (primerId: string) => void;
   setEnzymeSet: (enzymes: Enzyme[]) => void;
@@ -478,6 +479,32 @@ export const useStore = create<AppState>((rawSet, get) => {
     const doc = get().active();
     if (!doc) return;
     get().update(doc.id, (d) => ({ ...d, features: d.features.filter((f) => f.id !== featureId) }));
+  },
+
+  attachPrimers: (rows) => {
+    const doc = get().active();
+    if (!doc || !rows.length) return;
+    const saved = new Map(get().oligos.map(p => [p.sequence,p]));
+    const attached = new Set(doc.primers.map(p => p.sequence));
+    const additions: Primer[] = [];
+    const fresh: Primer[] = [];
+    for (const row of rows) {
+      if (!row.sequence || attached.has(row.sequence)) continue;
+      let oligo = saved.get(row.sequence);
+      if (!oligo) {
+        const id = newId('oligo');
+        oligo = {...row,id,oligoId:id,addedAt:new Date().toISOString()};
+        fresh.push(oligo);
+        saved.set(row.sequence,oligo);
+      }
+      additions.push({...oligo,id:newId('primer'),oligoId:oligo.id});
+      attached.add(row.sequence);
+    }
+    if (!additions.length) return;
+    set(s=>({
+      oligos:fresh.length ? [...s.oligos,...fresh] : s.oligos,
+      documents:s.documents.map(d=>d.id===doc.id ? {...d,primers:[...d.primers,...additions]} : d),
+    }));
   },
 
   addPrimer: (primer) => {

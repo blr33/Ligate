@@ -62,6 +62,7 @@ export interface CommandContext {
     addPrimerFromSelection: () => void;
     designPrimers: () => void;
     primerWizard: () => void;
+    attachPrimers: () => void;
     importPrimers: () => void;
     exportPrimers: () => void;
     detectFeatures: () => void;
@@ -172,6 +173,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Primers',
       items: [
         { id: 'prim.add', label: 'Create Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
+        { id: 'prim.attach', label: 'Attach from Primer Sheet…', run: a.attachPrimers, enabled: doc },
         { id: 'prim.design', label: 'Design Primers…', run: a.designPrimers, enabled: doc },
         { id: 'prim.wizard', label: 'Primer Wizard…', run: a.primerWizard, enabled: doc },
         { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setPanel('primers'), enabled: doc, separatorBefore: true },

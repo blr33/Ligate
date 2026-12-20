@@ -624,7 +624,7 @@ test.describe('editing bases in Sequence Map', () => {
     const bar = page.getByRole('navigation', { name: 'Panels' });
     // Icons only, as in Benchling, named for screen readers and on hover.
     const names = await bar.getByRole('button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')));
-    expect(names).toEqual(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments']);
+    expect(names).toEqual(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments', 'Export files']);
     await bar.getByRole('button', { name: 'Alignments' }).click();
     await page.getByRole('button', { name: /Create alignment/ }).click();
     await expect(page.getByRole('menuitem', { name: /Align sequencing reads/ })).toBeVisible();

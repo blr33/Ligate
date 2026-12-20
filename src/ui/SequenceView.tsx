@@ -414,7 +414,8 @@ export default function SequenceView({
         className="seq-mono h-full cursor-text overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
         onMouseDown={onMouseDown}
         onContextMenu={onContextMenu}
-        onScroll={() => setMenu(null)}
+        onWheel={() => setMenu(null)}
+        onTouchMove={() => setMenu(null)}
       >
         {length === 0 && (
           <p className="mb-2 font-sans text-sm opacity-60">
@@ -1106,7 +1107,7 @@ interface TranslationRow {
   residues: Array<{ from: number; index: number; start: number; end: number; letter: string }>;
 }
 
-const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
+export const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
 
 /**
  * Translate each coding feature in its own reading frame, so the letters line

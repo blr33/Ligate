@@ -1,3 +1,4 @@
+import { DraftPreview } from './PrimerReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
@@ -92,18 +93,27 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
   );
 }
 
-export function AddPrimerDialog({ doc, selection, strand = 1, onAdd, onClose }: {
+export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, onClose }: {
   doc: DnaSequence;
   selection: Selection;
   /** A reverse primer is the reverse complement of the selected bases. */
   strand?: Strand;
-  onAdd: (name: string, sequence: string) => void;
+  onAdd: (name: string, sequence: string, keep: boolean) => void;
   onClose: () => void;
 }) {
   const bases = subsequence(doc, selection.start, selection.end);
+  const [strand,setStrand] = useState(initial);
+  const [keep,setKeep] = useState(false);
   const region = strand === 1 ? bases : reverseComplement(bases);
   const [name, setName] = useState('');
   const [sequence, setSequence] = useState(region);
+  const clean = normalizeSeq(sequence);
+  const duplicate = doc.primers.some(p=>p.sequence===clean);
+  function save() {
+    if (!name.trim() || !clean || duplicate) return;
+    onAdd(name.trim(),clean,keep);
+    onClose();
+  }
 
   return (
     <Modal
@@ -114,8 +124,8 @@ export function AddPrimerDialog({ doc, selection, strand = 1, onAdd, onClose }: 
           <button className={buttonClass} onClick={onClose}>Cancel</button>
           <button
             className={primaryButtonClass}
-            disabled={name.trim() === '' || sequence.trim() === ''}
-            onClick={() => { onAdd(name.trim(), sequence.trim()); onClose(); }}
+            disabled={!name.trim() || !clean || duplicate}
+            onClick={save}
           >
             Add
           </button>
@@ -124,7 +134,7 @@ export function AddPrimerDialog({ doc, selection, strand = 1, onAdd, onClose }: 
     >
       <label className="mb-3 block">
         <span className="mb-1 block opacity-65">Name</span>
-        <input className={inputClass} value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+        <input className={inputClass} value={name} autoFocus onKeyDown={e=>{if(e.key==="Enter") save();}} onChange={(e) => setName(e.target.value)} />
       </label>
       <label className="block">
         <span className="mb-1 block opacity-65">Sequence</span>
@@ -134,6 +144,16 @@ export function AddPrimerDialog({ doc, selection, strand = 1, onAdd, onClose }: 
           onChange={(e) => setSequence(e.target.value.toUpperCase())}
         />
       </label>
+      <div className="mt-2 flex items-center gap-2">
+        <select className={buttonClass} aria-label="Strand" value={strand} onChange={()=>{
+          setStrand(strand===1 ? -1 : 1);
+          setSequence(reverseComplement(clean));
+        }}><option value="1">Forward</option><option value="-1">Reverse</option></select>
+        <button className={buttonClass} onClick={()=>setSequence(region)}>Reset to selection</button>
+        <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/> Save to repository</label>
+      </div>
+      {duplicate && <p role="status">Already attached to this sequence.</p>}
+      <DraftPreview doc={doc} sequence={clean}/>
     </Modal>
   );
 }

@@ -103,3 +103,15 @@ Shift-click another residue in the same translation or reading frame to select a
 The **Visibility** menu controls sequence tracks, map labels and annotations. In Split view, choose a linear or circular map. Cut site visibility applies across both panes. Display settings last for the current session.
 
 Click a primer name in the Primers panel to select its first binding site. For multiple sites, choose a position in **Binds**. Right-click an arrow and choose **Show primer** to focus its entry. Shift-click a second primer, annotation or map label to select both regions and the bases between them. Further Shift-clicks keep the first region fixed.
+
+### Reviewing saved primers and exporting files
+
+Open **Primers → Attach from Primer Sheet** or **Attach from sheet** in the Primers panel. The picker combines the repository and open documents, with one row per distinct sequence. Choose an open notebook table, paste spreadsheet cells, or open a CSV or TSV file. Use Name and Sequence column headings. Only checked new rows are attached. Matching repository entries keep their saved names and links.
+
+Expand a result to compare the two strings. The review compares the whole entry against both strands, counts substitutions and individual gap characters separately, and shows the first best match per strand with a count of tied starts. Limits range from 0 to 8 each and last for the session. Ambiguity codes are compared literally. The review does not change map arrows, which use Ligate's existing exact 3′ match rule. A review match may have no arrow, and a primer with a tail can have an arrow without a full-length match.
+
+Open **Export files** in the right sidebar to download GenBank, FASTA or a CSV of attached primers. GenBank includes hidden annotations. Use the repository's CSV export for the whole library. Save these files before closing the app.
+
+### Notebook tables
+
+Drag or Shift-click to extend a range. Copy and paste rectangular ranges, or use **Fill down** and **Fill right** to repeat the first row or column. **Full screen** expands a table. The disclosure arrow collapses it without removing it from printouts. Print preview supports Letter, A4 and Legal paper in either orientation.

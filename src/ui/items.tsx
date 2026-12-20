@@ -1,3 +1,4 @@
+import { NoteTable } from './NoteTable';
 import { NoteOutput } from './NotePrint';
 import { RichText } from './RichText';
 import { saveNote } from './noteFile';
@@ -525,99 +526,9 @@ function BlockEditor({ block, onChange, onRemove, onMoveUp }: {
       ) : block.kind === 'text' ? (
         <RichText block={block} onChange={onChange}/>
       ) : (
-        <TableBlock block={block} onChange={onChange} />
+        <NoteTable block={block} onChange={onChange} />
       )}
     </div>
-  );
-}
-
-const cellClass = 'w-full bg-transparent px-2 py-1 text-[12px] outline-none focus:bg-teal/10';
-
-function TableBlock({ block, onChange }: {
-  block: Extract<NoteBlock, { kind: 'table' }>;
-  onChange: (block: NoteBlock) => void;
-}) {
-  const setCell = (row: number, column: number, value: string) =>
-    onChange({
-      ...block,
-      rows: block.rows.map((r, i) => (i === row ? r.map((c, j) => (j === column ? value : c)) : r)),
-    });
-
-  const addRow = () => onChange({ ...block, rows: [...block.rows, block.header.map(() => '')] });
-  const addColumn = () => onChange({
-    ...block,
-    header: [...block.header, `Column ${block.header.length + 1}`],
-    rows: block.rows.map((r) => [...r, '']),
-  });
-  const removeRow = (index: number) => onChange({ ...block, rows: block.rows.filter((_, i) => i !== index) });
-  const removeColumn = (index: number) => onChange({
-    ...block,
-    header: block.header.filter((_, i) => i !== index),
-    rows: block.rows.map((r) => r.filter((_, i) => i !== index)),
-  });
-
-  return (
-    <figure className="rounded border border-current/15">
-      <input
-        className="w-full border-b border-current/10 bg-transparent px-2 py-1 text-[12px] font-medium outline-none"
-        aria-label="Table caption"
-        value={block.caption}
-        onChange={(e) => onChange({ ...block, caption: e.target.value })}
-      />
-      <table className="w-full table-fixed">
-        <thead>
-          <tr className="bg-current/5">
-            {block.header.map((cell, column) => (
-              <th key={column} className="border-r border-current/10 p-0 text-left last:border-r-0">
-                <span className="flex items-center">
-                  <input
-                    className={`${cellClass} font-medium`}
-                    aria-label={`Column ${column + 1} heading`}
-                    value={cell}
-                    onChange={(e) => onChange({
-                      ...block,
-                      header: block.header.map((h, i) => (i === column ? e.target.value : h)),
-                    })}
-                  />
-                  {block.header.length > 1 && (
-                    <button className="px-1 opacity-30 hover:opacity-100"
-                            aria-label={`Remove column ${column + 1}`}
-                            onClick={() => removeColumn(column)}>×</button>
-                  )}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {block.rows.map((row, rowIndex) => (
-            <tr key={rowIndex} className="border-t border-current/10">
-              {row.map((cell, column) => (
-                <td key={column} className="border-r border-current/10 p-0 last:border-r-0">
-                  <span className="flex items-center">
-                    <input
-                      className={cellClass}
-                      aria-label={`Row ${rowIndex + 1}, ${block.header[column] ?? `column ${column + 1}`}`}
-                      value={cell}
-                      onChange={(e) => setCell(rowIndex, column, e.target.value)}
-                    />
-                    {column === row.length - 1 && block.rows.length > 1 && (
-                      <button className="px-1 opacity-30 hover:opacity-100"
-                              aria-label={`Remove row ${rowIndex + 1}`}
-                              onClick={() => removeRow(rowIndex)}>×</button>
-                    )}
-                  </span>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <figcaption className="flex gap-2 border-t border-current/10 px-2 py-1 text-[11px]">
-        <button className="opacity-65 hover:opacity-100" onClick={addRow}>Add row</button>
-        <button className="opacity-65 hover:opacity-100" onClick={addColumn}>Add column</button>
-      </figcaption>
-    </figure>
   );
 }
 

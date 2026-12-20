@@ -1,3 +1,4 @@
+import { AttachDialog } from './ui/PrimerReview';
 import Visibility, { defaultTracks, type Tracks, type Track } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
 import { DialogNavigation } from './ui/Modal';
@@ -38,7 +39,7 @@ import { ImportOligosDialog, PrimerLibrary, PrimerWizard } from './ui/primers';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
-  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
+  | 'attach' | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
   | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | 'new' | 'translate' | 'insert'
   | 'replace' | 'import' | 'wizard' | 'oligos' | null;
 
@@ -58,6 +59,7 @@ const PANEL_LABELS: Record<PanelTab, string> = {
   enzymes: 'Enzymes',
   alignments: 'Alignments',
   history: 'History',
+  export: 'Export files',
 };
 
 export default function App() {
@@ -66,6 +68,8 @@ export default function App() {
   const item = store.activeItem();
   const protein = store.activeProtein();
   const note = store.activeNote();
+  const [hidden,setHidden] = useState<Set<string>>(new Set());
+  const displayed = useMemo(()=>doc && hidden.size ? {...doc,features:doc.features.filter(f=>!hidden.has(doc.id+'/'+f.id))} : item,[doc,item,hidden]);
   const [tracks, setTracks] = useState(defaultTracks);
   const [linearSplit, setLinearSplit] = useState(false);
   const toggleTrack = (key: Track) => setTracks(prev => ({ ...prev, [key]: !prev[key] }));
@@ -237,6 +241,7 @@ export default function App() {
           addPrimerFromSelection: () => createPrimer(1),
           designPrimers: () => setDialog('design'),
           primerWizard: () => setDialog('wizard'),
+          attachPrimers: () => setDialog('attach'),
           importPrimers: () => setDialog('oligos'),
           exportPrimers: () => download(oligosToCsv(store.oligos), 'primers.csv'),
           detectFeatures: () => setDialog('detect'),
@@ -433,12 +438,6 @@ export default function App() {
               <div className="ml-auto flex items-center gap-1.5">
                 <button className={toolbarButton} onClick={() => setDialog('new')}>Create</button>
                 <button className={toolbarButton} onClick={() => store.duplicateActive()}>Duplicate</button>
-                <button className={toolbarButton} onClick={() => download(toGenBank(doc), `${doc.name}.gb`)}>
-                  Download GenBank
-                </button>
-                <button className={toolbarButton} onClick={() => download(toFasta(doc), `${doc.name}.fasta`)}>
-                  Download FASTA
-                </button>
                 <button className={toolbarButton} onClick={() => store.setPaletteOpen(true)} aria-label="Search commands">
                   Search
                 </button>
@@ -459,7 +458,7 @@ export default function App() {
             <div className="@container min-h-0 min-w-0 flex-1 overflow-hidden">
               {item ? (
                 <Body
-                  item={item}
+                  item={displayed ?? item}
                   tracks={tracks}
                   linearSplit={linearSplit}
                   toggleIndices={() => toggleTrack('indices')}
@@ -482,6 +481,14 @@ export default function App() {
                 onAlignReads={() => setDialog('sanger')}
                 onCompareSequences={() => setDialog('compare')}
                 onDesignPrimers={() => setDialog('wizard')}
+                download={download}
+                hidden={hidden}
+                toggleHidden={id=>setHidden(prev=>{
+                  const next=new Set(prev);
+                  if(!next.delete(id)) next.add(id);
+                  return next;
+                })}
+                onAttach={()=>setDialog('attach')}
                 onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
               />
             )}
@@ -542,13 +549,22 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'attach' && doc && <AttachDialog doc={doc} documents={store.documents} notes={store.notes} saved={store.oligos}
+        close={()=>setDialog(null)} attach={rows=>{
+          store.attachPrimers(rows);
+          store.say('Attached '+rows.length+' to '+doc.name+'.');
+        }}/>}
       {dialog === 'primer' && doc && store.selection && (
         <AddPrimerDialog
           doc={doc}
           selection={store.selection}
           strand={primerStrand}
           onClose={() => setDialog(null)}
-          onAdd={(name, sequence) => store.addPrimer({ name, sequence })}
+          onAdd={(name, sequence, keep) => {
+            if (keep) store.attachPrimers([{id:newId('oligo'), name, sequence}]);
+            else store.addPrimer({name,sequence});
+            store.say('Added '+(keep ? store.oligos.find(p=>p.sequence===sequence)?.name ?? name : name)+' to '+doc.name+'.');
+          }}
         />
       )}
       <DialogNavigation.Provider value={doc && ['design','clone','gibson','goldenGate'].includes(dialog ?? '') ?
@@ -955,7 +971,32 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
  * with the panel itself opening to its left. Each panel carries its own
  * Create button at the top, where Benchling puts it.
  */
+function ExportPanel({doc,download}: {doc:DnaSequence; download:(text:string,name:string)=>void}) {
+  const [format,setFormat] = useState('gb');
+  const [colors,setColors] = useState(true);
+  const name = doc.name+(format==='csv'?'-primers':'')+'.'+format;
+  function save() {
+    const file = format==='gb' ? toGenBank(colors ? doc : {...doc,features:doc.features.map(f=>({...f,color:undefined}))})
+      : format==='csv' ? oligosToCsv(doc.primers) : toFasta(doc);
+    download(file,name);
+  }
+  return <div className="grid gap-3 p-4">
+    <label>File format
+      <select className="mt-1 block w-full rounded border border-current/20 p-2" value={format} onChange={e=>setFormat(e.target.value)}>
+        <option value="gb">GenBank (.gb)</option>
+        <option value="fasta">FASTA (.fasta)</option>
+        <option value="csv">Attached primers (.csv)</option>
+      </select>
+    </label>
+    {format==='gb' && <label><input type="checkbox" checked={colors} onChange={e=>setColors(e.target.checked)}/> Include saved feature colors</label>}
+    <p className="opacity-65">{format==='gb'?'Includes all annotations, even hidden ones.':format==='csv'?doc.primers.length+' attached primers':'Sequence only'}</p>
+    <button className="rounded bg-navy p-2 break-all text-white dark:bg-teal dark:text-navy disabled:opacity-40"
+      disabled={format==='csv' && !doc.primers.length} onClick={save}>Download {name}</button>
+  </div>;
+}
+
 function SidePanel({
+  download, onAttach, hidden, toggleHidden,
   doc, onCreateAnnotation, onCreatePrimer, onAlignReads, onCompareSequences, onDesignPrimers, onExportPrimers,
 }: {
   doc: DnaSequence;
@@ -964,6 +1005,10 @@ function SidePanel({
   onAlignReads: () => void;
   onCompareSequences: () => void;
   onDesignPrimers: () => void;
+  download: (text:string,name:string)=>void;
+  onAttach: ()=>void;
+  hidden: Set<string>;
+  toggleHidden: (id:string)=>void;
   onExportPrimers: () => void;
 }) {
   const store = useStore();
@@ -984,6 +1029,7 @@ function SidePanel({
                   + Create annotation
                 </button>
               )}
+              {open === 'primers' && <button className={createButton} onClick={onAttach}>Attach from sheet</button>}
               {open === 'primers' && (
                 <DropButton
                   label="+ Create"
@@ -1015,7 +1061,7 @@ function SidePanel({
           </header>
           <div className="min-h-0 flex-1 overflow-auto">
             {open === 'features' && (
-              <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />
+              <FeaturesTable hidden={hidden} toggleHidden={toggleHidden} doc={doc} onSelect={store.select} onRemove={store.removeFeature} />
             )}
             {open === 'primers' && (
               <>
@@ -1056,6 +1102,7 @@ function SidePanel({
                 onDescribe={store.describeRun}
               />
             )}
+            {open === 'export' && <ExportPanel doc={doc} download={download}/>}
             {open === 'history' && <HistoryList doc={doc} />}
           </div>
         </div>
@@ -1135,6 +1182,8 @@ function PanelIcon({ tab }: { tab: PanelTab }) {
       return <svg {...common}><path d="M4 8h15M15 4.5L19 8l-4 3.5M20 16H5M9 12.5L5 16l4 3.5" /></svg>;
     case 'alignments':
       return <svg {...common}><path d="M4 6h16M4 12h10M8 18h12" /></svg>;
+    case 'export':
+      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>;
     case 'history':
       return <svg {...common}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
   }

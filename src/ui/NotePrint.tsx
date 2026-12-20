@@ -19,7 +19,7 @@ export function dateLabel(date: string) {
   return date ? new Date(date + 'T12:00:00').toLocaleDateString(undefined, {weekday:'long', year:'numeric', month:'numeric', day:'numeric'}) : '';
 }
 
-function column(index: number): string {
+export function column(index: number): string {
   return (index >= 26 ? column(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + index % 26);
 }
 
@@ -45,14 +45,14 @@ const defaults = {
 };
 type Options = Record<keyof typeof defaults, boolean>;
 
-function documentHtml(entry: NotebookEntry, links: string[], opts: Options, stamp: string, fragment?: string) {
+function documentHtml(entry: NotebookEntry, links: string[], opts: Options, stamp: string, paper: string, landscape: boolean, fragment?: string) {
   const title = escapeText(entry.name || 'Untitled entry');
   const body = fragment !== undefined ? '<section>' + clean(fragment) + '</section>' :
     entry.blocks.filter(b => opts.images || b.kind !== 'image').map(b => renderBlock(b,opts.grid)).join('');
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>${title}</title><style>
-@page { margin: 18mm 14mm;
+@page { size: ${paper} ${landscape?'landscape':'portrait'}; margin: 18mm 14mm;
   @bottom-right {content: ${opts.pages ? 'counter(page) " / " counter(pages)' : 'none'}; font:9pt Arial}
 }
 body{font: 10.5pt/1.55 Arial,sans-serif;color:#20232b;margin:0 auto;max-width:800px;overflow-wrap:anywhere;print-color-adjust:exact;-webkit-print-color-adjust:exact}
@@ -86,7 +86,9 @@ export function NoteOutput({entry, links, fragment, partial, close}: {
   const [opts,setOpts] = useState<Options>({title:true,stamp:true,pages:true,grid:true,images:true,links:!partial});
   const [stamp] = useState(() => new Date().toLocaleString());
   const frame = useRef<HTMLIFrameElement>(null);
-  const html = documentHtml(entry,links,opts,stamp,fragment);
+  const [paper,setPaper] = useState('letter');
+  const [landscape,setLandscape] = useState(false);
+  const html = documentHtml(entry,links,opts,stamp,paper,landscape,fragment);
   const save = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], {type:'text/html;charset=utf-8'}));
@@ -100,6 +102,10 @@ export function NoteOutput({entry, links, fragment, partial, close}: {
     <button className={primaryButtonClass} onClick={() => frame.current?.contentWindow?.print()}>Print…</button>
   </>}>
     <div className="flex flex-wrap gap-3 pb-3">
+      <label>Paper <select value={paper} onChange={e=>setPaper(e.target.value)}>
+        <option value="letter">Letter</option><option value="A4">A4</option><option value="legal">Legal</option>
+      </select></label>
+      <label><input type="checkbox" checked={landscape} onChange={()=>setLandscape(!landscape)}/> Landscape</label>
       {(Object.keys(defaults) as (keyof Options)[]).map(k => <label key={k}>
         <input type="checkbox" checked={opts[k]} onChange={() => setOpts({...opts,[k]:!opts[k]})}/> {defaults[k]}
       </label>)}

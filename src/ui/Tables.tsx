@@ -6,6 +6,7 @@ import { gcContent, subsequence } from '../core/sequence';
 import type { DnaSequence } from '../core/types';
 import { featureColor } from '../core/types';
 import type { Selection } from '../state/store';
+import { CODING_TYPES } from './SequenceView';
 import { formatBases } from './geometry';
 
 const th = 'px-3 py-1.5 text-left font-medium opacity-60 border-b border-current/15';
@@ -78,32 +79,39 @@ export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Com
   );
 }
 
-export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }: Common & { hidden:Set<string>; toggleHidden:(id:string)=>void; onRemove: (id: string) => void }) {
+  const [query,setQuery] = useState('');
+  const [translations,setTranslations] = useState(false);
   const [filter,setFilter] = useState('');
   const types = [...new Set(doc.features.map(f=>f.type))].sort();
   const active = types.includes(filter) ? filter : '';
   if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
     <Scroll>
-      <select className="m-2 rounded border border-current/20 px-2 py-1" aria-label="Annotation type filter"
+      <div className="flex flex-wrap items-center gap-2 p-2">
+        <input type="search" aria-label="Find annotation" className="w-32 flex-1 rounded border border-current/20 px-2 py-1"
+          value={query} placeholder="Find by name" onChange={e=>setQuery(e.target.value)}/>
+        <button aria-pressed={translations} className="rounded border border-current/20 px-2 py-1 aria-pressed:bg-teal/20"
+          onClick={()=>{setTranslations(!translations);setFilter('');}}>Translations</button>
+      <select className="max-w-36 rounded border border-current/20 px-2 py-1" aria-label="Annotation type filter"
         value={active} onChange={e=>setFilter(e.target.value)}>
         <option value="">All annotations</option>
-        {types.map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
+        {types.filter(t=>!translations || CODING_TYPES.has(t)).map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
       </select>
+      </div>
       <table className="w-full text-[12px]">
         <thead>
           <tr>
             <th className={th}>Name</th>
             <th className={th}>Type</th>
-            <th className={th}>Start</th>
-            <th className={th}>End</th>
-            <th className={th}>Length</th>
-            <th className={th}>Strand</th>
+            <th className={th}>Range</th>
+            <th className={th}>Visible</th>
             <th className={th} />
           </tr>
         </thead>
         <tbody>
-          {doc.features.filter(f=>!active || f.type===active).map((f) => (
+          {doc.features.filter(f=>(!active || f.type===active) && (!translations || CODING_TYPES.has(f.type))
+            && f.name.toLowerCase().includes(query.trim().toLowerCase())).map((f) => (
             <tr
               key={f.id}
               className="cursor-pointer hover:bg-current/5"
@@ -114,10 +122,13 @@ export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: 
                 {f.name}
               </td>
               <td className={`${td} opacity-70`}>{f.type}</td>
-              <td className={td}>{formatBases(f.start + 1)}</td>
-              <td className={td}>{formatBases(f.end)}</td>
-              <td className={td}>{formatBases(f.end - f.start)} bp</td>
-              <td className={td}>{f.strand === 1 ? 'forward' : 'reverse'}</td>
+              <td className={td} title={formatBases(f.end-f.start+(f.end<f.start?doc.seq.length:0))+' bp'}>
+                {formatBases(f.start+1)}–{formatBases(f.end)} {f.strand===1?'→':'←'}
+              </td>
+              <td className={td} aria-label="Visibility">
+                <input aria-label={'Show '+f.name} type="checkbox" checked={!hidden.has(doc.id+'/'+f.id)}
+                  onClick={e=>e.stopPropagation()} onChange={()=>toggleHidden(doc.id+'/'+f.id)}/>
+              </td>
               <td className={td}>
                 <button
                   className="opacity-50 hover:text-coral hover:opacity-100"
