@@ -99,3 +99,99 @@ test('do not initialize an unrelated directory',async({page})=>{
   await expect(page.getByRole('alert')).toContainText('Choose an empty folder');
   expect(await page.evaluate(async()=> (await navigator.storage.getDirectory()).getFileHandle('Ligate.project.json').then(()=>true,()=>false))).toBe(false);
 });
+
+test('compact explorer reveals the active path and import help preserves the destination',async({page})=>{
+  await page.goto('/');
+  const tree=page.getByRole('complementary').filter({hasText:'File Explorer'});
+  await expect(tree.getByLabel('Active file path')).toContainText('Example project / pDemo');
+  await tree.getByLabel('Collapse all folders').click();
+  await expect(tree.locator('[data-file-id]')).toHaveCount(0);
+  await tree.getByLabel('Reveal active file').click();
+  await expect(tree.locator('[aria-current=true]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tree.getByRole('button',{name:'Example project',exact:true})).toBeFocused();
+  await tree.getByText('Benchling import help').click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Export from Benchling')).toBeVisible();
+  await dialog.getByLabel('New folder').fill('Trial folder');
+  for(let i=0;i<3;i++)await dialog.getByText('Next',{exact:true}).click();
+  await dialog.getByText('Done',{exact:true}).click();
+  await expect(dialog).toContainText('Browser storage / Trial folder');
+  await dialog.getByRole('button',{name:'Help',exact:true}).click();
+  await expect(dialog.getByLabel('Benchling import guide')).toBeVisible();
+});
+
+test('closing File Explorer keeps the active entry and filter',async({page})=>{
+  await page.goto('/');
+  const close=page.getByRole('button',{name:'Close File Explorer'});
+  const toggle=page.getByRole('button',{name:'File Explorer',exact:true});
+  await expect(close).toBeVisible();
+  await page.keyboard.press('Control+Shift+n');
+  const text=page.getByLabel('Entry text');
+  await text.fill('Unsaved work');
+  const filter=page.getByPlaceholder('Filter workspace file names');
+  await filter.fill('pDemo');
+  await close.click();
+  await expect(close).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed','false');
+  await expect(text).toHaveText('Unsaved work');
+  await toggle.click();
+  await expect(close).toBeVisible();
+  await expect(filter).toHaveValue('pDemo');
+  await expect(text).toHaveText('Unsaved work');
+});
+
+test('project primer directory defaults to Global and follows the assigned local folder',async({page})=>{
+  await page.goto('/');
+  const connect=async()=>{
+    await page.evaluate(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:()=>navigator.storage.getDirectory()});});
+    await page.getByLabel('Set project folder').click();
+    await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  };
+  const project=page.locator('[data-folder-kind=project]').filter({hasText:'Example project'});
+  const menu=async(action:string)=>{
+    await project.click({button:'right'});
+    await page.getByRole('menuitem',{name:'Primer directory',exact:true}).click();
+    await page.getByRole('menuitem',{name:action,exact:true}).click();
+  };
+  const scope=page.getByLabel('Primer repository scope');
+  await connect();
+  await menu('Open primer directory');
+  await expect(scope).toHaveValue('');
+  await page.getByLabel('Close repository').click();
+  await project.click({button:'right'});
+  await page.getByRole('menuitem',{name:'New folder…'}).click();
+  await page.getByLabel('Folder name',{exact:true}).fill('Shared');
+  await page.getByRole('button',{name:'Create folder'}).click();
+  await menu('Assign primer directory…');
+  await page.getByLabel('Primer directory',{exact:true}).selectOption({label:'Example project / Shared'});
+  await page.getByText('Assign and open').click();
+  await expect(page.getByText(/Example project\/Shared\/Primers.csv/)).toBeVisible();
+  const id=await scope.inputValue();
+  expect(id).toBeTruthy();
+  await page.getByLabel('New primer name').fill('Sample');
+  await page.getByLabel('New primer sequence').fill('ACGTACGTACGT');
+  await page.getByRole('button',{name:'add',exact:true}).click();
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  const csv=await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const parent=await root.getDirectoryHandle('Example project');
+    const dir=await parent.getDirectoryHandle('Shared');
+    return (await (await dir.getFileHandle('Primers.csv')).getFile()).text();
+  });
+  expect(csv).toContain('Sample');
+  await page.reload();
+  page.once('dialog',d=>d.accept());
+  await connect();
+  await page.getByRole('button',{name:'Primer repository',exact:true}).click();
+  await expect(scope).toHaveValue(id);
+  await expect(page.getByLabel('Name of Sample')).toBeVisible();
+  await page.getByLabel('Close repository').click();
+  await menu('Assign primer directory…');
+  await page.getByLabel('Primer directory',{exact:true}).selectOption('');
+  await page.getByText('Assign and open').click();
+  await expect(scope).toHaveValue('');
+  await expect(page.getByLabel('Name of Sample')).toHaveCount(0);
+  await scope.selectOption(id);
+  await expect(page.getByLabel('Name of Sample')).toBeVisible();
+});

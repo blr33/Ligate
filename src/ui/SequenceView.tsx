@@ -1,3 +1,5 @@
+import {CursorDialog,type CursorAction} from './CursorDialog';
+import {copied} from './CopyNotice';
 import {useZoom} from './Zoom';
 import type { Tracks } from './Visibility';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -6,7 +8,7 @@ import type { CutSite } from '../core/enzymes';
 import { frameRow } from '../core/orf';
 import {displaySites} from './primerSites';
 import { residueColor } from '../core/protein';
-import { complement, reverseComplement, translate } from '../core/sequence';
+import { complement, reverseComplement, subsequence, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import { featureColor } from '../core/types';
 import type { Selection } from '../state/store';
@@ -31,7 +33,7 @@ interface Props {
   onPlaceCursor?: (position: number | null) => void;
   /** Bases typed or pasted: they replace the selection, or go in at the cursor. */
   onType?: (bases: string) => void;
-  onDelete?: (direction: 'backward' | 'forward') => void;
+  onDelete?: (direction: 'backward' | 'forward' | 'cut') => void;
   onCreateAnnotation?: () => void;
   onCreatePrimer?: (strand: Strand) => void;
   onMessage?: (message: string | null) => void;
@@ -74,6 +76,7 @@ export default function SequenceView({
    * Enter opens the box that confirms the insertion.
    */
   const [typed, setTyped] = useState('');
+  const [action,setAction]=useState<CursorAction|null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const length = doc.seq.length;
   const caret = cursor === null ? null : Math.max(0, Math.min(cursor, length));
@@ -100,8 +103,8 @@ export default function SequenceView({
   const primerDraws = usePrimerDraws(doc);
 
   const selected = useMemo(
-    () => (selection ? doc.seq.slice(selection.start, selection.end) : ''),
-    [doc.seq, selection],
+    () => (selection ? subsequence(doc,selection.start,selection.end) : ''),
+    [doc.seq, doc.topology, selection],
   );
 
   // The hidden text box holds the selected bases, already selected, so the
@@ -207,8 +210,8 @@ export default function SequenceView({
 
   const copyText = (text: string, what: string) => {
     if (text === '') return;
-    void navigator.clipboard?.writeText(text);
-    onMessage?.(`Copied ${what}.`);
+    if(!navigator.clipboard)return onMessage?.('Clipboard unavailable.');
+    void navigator.clipboard.writeText(text).then(()=>copied(text),()=>onMessage?.('Could not copy '+what+'.'));
   };
 
   const pasteText = (text: string) => {
@@ -233,7 +236,10 @@ export default function SequenceView({
         e.stopPropagation();
         anchor.current = 0;
         if (length > 0) onSelect({ start: 0, end: length, strand: 1 });
-      } else if (lower === 'c' || lower === 'x' || lower === 'v') {
+      } else if(lower==='x'){
+        e.preventDefault();e.stopPropagation();
+        if(selected&&editable)onDelete?.('cut');
+      } else if (lower === 'c' || lower === 'v') {
         // The system's copy, cut and paste events do the work; keep the menu
         // shortcuts, which copy or open a dialog, from running as well.
         e.stopPropagation();
@@ -400,14 +406,12 @@ export default function SequenceView({
           e.preventDefault();
           if (selected === '') return;
           e.clipboardData.setData('text/plain', selected);
-          onMessage?.(`Copied ${formatBases(selected.length)} bases.`);
+          copied(selected);
         }}
         onCut={(e) => {
           e.preventDefault();
           if (selected === '' || !editable) return;
-          e.clipboardData.setData('text/plain', selected);
-          onDelete?.('backward');
-          onMessage?.(`Cut ${formatBases(selected.length)} bases.`);
+          onDelete?.('cut');
         }}
         onPaste={(e) => {
           e.preventDefault();
@@ -434,7 +438,8 @@ export default function SequenceView({
           const last = end >= length;
           const highlight = selection && selection.start < end && selection.end > start
             ? { from: Math.max(selection.start, start), to: Math.min(selection.end, end) }
-            : null;
+            : selection && selection.end-length>start
+            ? {from:start,to:Math.min(selection.end-length,end)} : null;
           const caretHere = !selection && caret !== null && caret >= start && (caret < end || (last && caret === end));
           return (
             <div key={start} data-line={start} className="relative isolate mb-4">
@@ -488,21 +493,26 @@ export default function SequenceView({
           );
         })}
       </div>
+      {action && <CursorDialog doc={doc} action={action} close={()=>{
+        revealAfterKey.current=true;
+        setAction(null);
+        requestAnimationFrame(focusInput);
+      }}/>}
       {menu && (
         <SequenceMenu
           extraActions={menu.primerId
             ? [{ label: 'Show primer', run: () => onShowPrimer(menu.primerId!) },
                { label: 'Detach primer', run: () => onDetachPrimer(menu.primerId!) }]
-            : menu.translation && translationActions(menu.translation)}
+            : menu.translation ? translationActions(menu.translation)
+            : !selection && editable && caret!==null ? (['Re-index','Insert bases','Insert part'] as const).map(kind=>({
+              label:kind,run:()=>setAction({kind,x:menu.x,y:menu.y,at:caret})
+            })) : undefined}
           x={menu.x}
           y={menu.y}
           hasSelection={selection !== null}
           editable={editable}
           onClose={() => { setMenu(null); focusInput(); }}
-          onCut={() => {
-            copyText(selected, `${formatBases(selected.length)} bases`);
-            onDelete?.('backward');
-          }}
+          onCut={()=>onDelete?.('cut')}
           onCopy={() => copyText(selected, `${formatBases(selected.length)} bases`)}
           onCopySpecial={(form) => copyText(copySpecial(selected, form, selectionName), COPY_SPECIAL_LABELS[form].toLowerCase())}
           onPaste={async () => {
@@ -882,6 +892,7 @@ interface Band {
   start: number;
   end: number;
   strand: Strand;
+  original?: Selection;
   kind: 'feature' | 'primer';
   title: string;
 }
@@ -1023,20 +1034,22 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
       start: f.start,
       end: f.end,
       strand: f.strand,
+      original: {start:f.start,end:f.end,strand:f.strand},
       kind: 'feature',
-      title: `${f.name} · ${f.type} · ${formatBases(f.start + 1)}–${formatBases(f.end)}`,
+      title: `${f.name} · ${f.type} · ${formatBases(f.start + 1)}–${formatBases(f.end>doc.seq.length?f.end-doc.seq.length:f.end)}`,
     }));
     return fromFeatures
+      .flatMap(b=>b.end>doc.seq.length?[b,{...b,id:b.id+'-origin',start:b.start-doc.seq.length,end:b.end-doc.seq.length}]:[b])
       .filter((b) => b.start < end && b.end > start)
       .sort((a, b) => a.start - b.start || b.end - a.end);
-  }, [doc.features, start, end]);
+  }, [doc.features, doc.seq.length, start, end]);
 
-  // Pack the bars into as few rows as possible, leaving a gap between neighbours.
+  // Pack the bars into as few rows as possible, sharing rows at adjacent half-open boundaries.
   const rows = useMemo(() => {
     const out: Band[][] = [];
     for (const band of bands) {
       const from = Math.max(band.start, start);
-      const row = out.find((r) => r.every((other) => Math.max(other.start, start) >= Math.min(band.end, end) + 1 || Math.min(other.end, end) + 1 <= from));
+      const row = out.find((r) => r.every((other) => Math.max(other.start, start) >= Math.min(band.end, end) || Math.min(other.end, end) <= from));
       if (row) row.push(band);
       else out.push([band]);
     }
@@ -1077,8 +1090,8 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
                   paddingRight: pointsRight ? `${tip + 3}px` : '3px',
                 }}
                 title={band.title}
-                onClick={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
-                onContextMenu={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
+                onClick={e => onSelect(band.original ?? { start: band.start, end: band.end, strand: band.strand }, e)}
+                onContextMenu={e => onSelect(band.original ?? { start: band.start, end: band.end, strand: band.strand }, e)}
               >
                 <span className="whitespace-nowrap">{band.name}</span>
               </button>

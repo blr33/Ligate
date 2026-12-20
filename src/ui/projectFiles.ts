@@ -1,3 +1,4 @@
+import {oligosToCsv} from '../core/oligos';
 import {inventory,leaf,locateRecords,parentPath,reconcileFolders} from './workspaceTree';
 import {serializeRecord,parseRecord} from '../core/recordFile';
 import type { Item } from '../core/types';
@@ -31,6 +32,7 @@ type FileName={title:string;leaf:string};
 function layout(data:Tracked,existing=new Map<string,FileName>()){
   const paths=new Map<string,string>(),dirs=new Set<string>(),taken=new Set<string>();
   taken.add('ligate versions');
+  taken.add('primers.csv');
   taken.add('ligate.project.json');
   function reserve(parent:string,name:string,extension=''){
     const base=(parent?parent+'/':'')+safe(name);
@@ -47,6 +49,7 @@ function layout(data:Tracked,existing=new Map<string,FileName>()){
     if(!row||visiting.has(id)) throw Error('Invalid folder tree');
     visiting.add(id);
     const path=reserve(folder(row.parentId),row.name);
+    taken.add((path+'/Primers.csv').toLowerCase());
     visiting.delete(id);paths.set(id,path);dirs.add(path);
     return path;
   }
@@ -67,6 +70,26 @@ function layout(data:Tracked,existing=new Map<string,FileName>()){
   return {dirs,records,paths};
 }
 
+export function repositoryPath(data:Tracked,id?:string){
+  if(!id)return 'Primers.csv';
+  const path=layout(data).paths.get(id);
+  return path?path+'/Primers.csv':'Unavailable';
+}
+
+// The index retains IDs and links. The CSV is a portable spreadsheet view.
+function repositories(data:Tracked,paths:Map<string,string>){
+  const grouped=new Map<string,Tracked['oligos']>();
+  for(const primer of data.oligos){
+    const folder=primer.repositoryId?paths.get(primer.repositoryId):'';
+    if(folder===undefined)throw Error('A primer repository is missing its project folder.');
+    const path=(folder?folder+'/':'')+'Primers.csv';
+    const group=grouped.get(path)??[];
+    group.push(primer);
+    grouped.set(path,group);
+  }
+  return new Map([...grouped].map(([path,rows])=>[path,oligosToCsv(rows)]));
+}
+
 export interface Version {id:string;name:string;at:string;mode:string;token:string}
 const versionPath=(token:string)=>{
   if(!/^[0-9a-f-]{36}$/.test(token))throw Error('Invalid version');
@@ -76,6 +99,7 @@ export class Project {
   versions:Version[]=[];
   readVersion(v:Version){return this.disk.read(versionPath(v.token));}
   private files=new Map<string,string>();
+  private csv=new Map<string,string>();
   private dirs=new Set<string>();
   private ids=new Map<string,string>();
   private names=new Map<string,FileName>();
@@ -114,6 +138,10 @@ export class Project {
     const actual=await locateRecords(this.disk,tree.files,m.records);
     const recovered=reconcileFolders(data.folders,original.paths,tree.directories,m.records,actual);
     data.folders=recovered.folders;data.folderOf=recovered.folderOf;
+    for(const project of data.folders){
+      if(project.primerFolderId&&!data.folders.some(f=>f.id===project.primerFolderId))
+        throw Error('Missing primer directory for '+project.name+'. Restore the folder and reopen this workspace.');
+    }
     for(const {id,path:previous} of m.records){
       const path=actual.get(id)!;
       if(path!==previous)this.relocated++;
@@ -130,12 +158,23 @@ export class Project {
     const plan=layout(data,this.names);
     if(plan.records.some(r=>this.ids.get(r.id)!==r.path))throw Error('The project index and record names differ. No files changed.');
     if([...plan.dirs].some(dir=>!tree.directories.has(dir)))throw Error('A folder name is incompatible. No files changed.');
+    for(const [path,text] of repositories(data,plan.paths)){
+      const existing=await this.disk.read(path);
+      if(existing===text)this.csv.set(path,text);
+      else if(existing!==null)throw Error('External CSV at '+path+'. Move it aside before opening, then import your changes.');
+    }
     this.dirs=plan.dirs;
     this.index=raw;
     return data;
   }
   async save(data:Tracked,manual:string|null=null){
-    const {dirs,records}=layout(data,this.names);
+    const {dirs,records,paths}=layout(data,this.names);
+    const csv=repositories(data,paths);
+    for(const path of new Set([...csv.keys(),...this.csv.keys()])){
+      if(csv.get(path)===this.csv.get(path))continue;
+      if(await this.disk.read(path)!==(this.csv.get(path)??null))
+        throw Error('CSV already exists or changed outside Ligate: '+path+'. Save a copy before continuing.');
+    }
     if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
     const versions=[...this.versions];
     const at=new Date().toISOString();
@@ -186,6 +225,11 @@ export class Project {
       await this.disk.write(path,text,old);
       this.files.set(path,text);
     }
+    for(const [path,text] of csv){
+      if(this.csv.get(path)===text)continue;
+      await this.disk.write(path,text,this.csv.get(path)??null);
+      this.csv.set(path,text);
+    }
     if(index!==this.index)await this.disk.write(manifest,index,this.index);
     this.index=index;this.versions=versions;
     // A move is complete only after both the new copy and index are durable.
@@ -197,6 +241,10 @@ export class Project {
         this.files.delete(previous);
       }
       this.ids.set(id,path);
+    }
+    for(const [path,old] of this.csv)if(!csv.has(path)){
+      await this.disk.remove(path,old);
+      this.csv.delete(path);
     }
     for(const dir of [...this.dirs].reverse()) if(!dirs.has(dir))await this.disk.rmdir(dir);
     this.dirs=dirs;

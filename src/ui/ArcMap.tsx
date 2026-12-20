@@ -1,6 +1,7 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CutSite} from '../core/enzymes';
-import {complement} from '../core/sequence';
+import {MapBase,MapCaret,useMapCaret} from './MapBases';
+import {useStore} from '../state/store';
 import {featureColor,type DnaSequence,type Strand} from '../core/types';
 import type {Selection} from '../state/store';
 import type {Tracks} from '../state/tracks';
@@ -46,6 +47,16 @@ export function ArcMap({doc,sites,tracks,rings,rotation,zoom,selection,onSelect}
   const radians=pitch/radius;
   const half=Math.asin(cx/radius)/radians;
   const left=center-half,right=center+half;
+  const offsetFromCenter=(at:number)=>wrap(at-center+n/2)-n/2;
+  const caret=useMapCaret(n,true,letters,at=>{
+    const offset=offsetFromCenter(at);
+    const limit=Math.max(0,half-1);
+    if(Math.abs(offset)>limit){
+      const shift=offset-Math.sign(offset)*limit;
+      useStore.getState().adjustMap('rotation',rotation-shift*2*Math.PI/n,true);
+    }
+  });
+  const caretPos=caret.at===null?null:center+offsetFromCenter(caret.at);
   const angle=(i:number)=>(i-center)*radians-Math.PI/2;
   const segments=(from:number,to:number)=>{
     const end=to<from?to+n:to;
@@ -117,9 +128,9 @@ export function ArcMap({doc,sites,tracks,rings,rotation,zoom,selection,onSelect}
       'L'+xy(cut,y+15)+curve(radius-y-15,strand===-1)+xy(tail,y+15)+'Z';
   }
   return <div className="h-full w-full" ref={container}>
-    <svg {...drag} data-arc-map data-step={2*Math.PI/(n*pitch)} role="img" aria-label={'Circular map of '+doc.name}
+    <svg {...drag} {...caret.events} data-arc-map data-step={2*Math.PI/(n*pitch)} role="img" aria-label={'Circular map of '+doc.name}
       width="100%" height={Math.max(height,point(left,depth).y+35)}
-      className="touch-none select-none" fill="currentColor" onClick={()=>onSelect(null)}>
+      className="touch-none select-none focus:outline-none" fill="currentColor" onClick={()=>onSelect(null)}>
       <text x={cx} y={top-72-lanes.length*17} textAnchor="middle" fontSize={18} fontWeight={600}>{doc.name}</text>
       <text x={cx} y={top-51-lanes.length*17} textAnchor="middle" fontSize={12} opacity=".7">{formatBases(n)} bp</text>
       {selection&&segments(selection.start,selection.end).map(({a,b,lo,hi})=>
@@ -148,14 +159,13 @@ export function ArcMap({doc,sites,tracks,rings,rotation,zoom,selection,onSelect}
       {letters && Array.from({length:Math.ceil(right)-Math.floor(left)},(_,i)=>{
         const pos=Math.floor(left)+i;
         const index=wrap(pos),letter=doc.seq[index]!;
-        return <g key={pos} data-arc-base={index+1} transform={turn(pos+.5)}
-          className="seq-mono cursor-text" textAnchor="middle" fontSize={Math.min(16,pitch*.95)}
-          onClick={e=>choose(e,{start:index,end:index+1,strand:1})}>
-          <rect x={cx-pitch/2} width={pitch} y={top-20} height={42} fill="transparent"/>
-          <text x={cx} y={top-5}>{letter}</text>
-          {tracks.complement&&<text x={cx} y={top+17} opacity=".68">{complement(letter)}</text>}
+        return <g key={pos} data-arc-base={index+1} transform={turn(pos+.5)+' translate('+cx+' '+top+')'}
+          onClick={e=>caret.click(e,index)}>
+          <MapBase base={letter} pitch={pitch} showComplement={tracks.complement}/>
         </g>;
       })}
+      {caretPos!==null && caretPos>=left && caretPos<=right &&
+        <MapCaret at={caret.at!} transform={turn(caretPos)+' translate('+cx+' '+top+')'}/>}
       {primerRows.map(({p,a,b,lo,hi,row},i)=>{
         const y=firstTrack+row*20;
         const name=doc.primers.find(item=>item.id===p.primerId)?.name;

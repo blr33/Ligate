@@ -44,6 +44,7 @@ test('detach leaves a shared primer available and a second document intact',asyn
   await page.getByRole('menuitem',{name:'Detach primer'}).click();
   await expect(hit).toHaveCount(0);
   await page.getByRole('button',{name:'Primers',exact:true}).click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByLabel('Name of Shared')).toBeVisible();
   await record.getByText('pDemo',{exact:true}).click();
   await expect(hit.first()).toBeVisible();

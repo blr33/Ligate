@@ -56,8 +56,8 @@ export function DraftPreview({doc, sequence}: { doc: DnaSequence; sequence: stri
   </div>;
 }
 
-export function AttachDialog({ doc, documents, saved, notes, close, attach }: {
-  doc: DnaSequence; documents: DnaSequence[]; saved: Primer[]; notes: NotebookEntry[]; close: ()=>void; attach: (rows: Primer[])=>void;
+export function AttachDialog({ repositorySelector,doc, documents, saved, notes, close, attach }: {
+  repositorySelector: React.ReactNode; doc: DnaSequence; documents: DnaSequence[]; saved: Primer[]; notes: NotebookEntry[]; close: ()=>void; attach: (rows: Primer[])=>void;
 }) {
   const [source, setSource] = useState('all');
   const [text,setText] = useState('');
@@ -76,7 +76,7 @@ export function AttachDialog({ doc, documents, saved, notes, close, attach }: {
   },[text]);
   const existing = useMemo(()=>new Set(doc.primers.map(p=>p.sequence)),[doc]);
   const rows = useMemo(()=>{
-    const list = source==='all' ? [...saved,...doc.primers,...documents.flatMap(d=>d.primers)] : oligosToPrimers(table.rows);
+    const list = source==='repository'?saved:source==='all' ? [...saved,...doc.primers,...documents.flatMap(d=>d.primers)] : oligosToPrimers(table.rows);
     const known = new Map(saved.map(p=>[p.sequence,p]));
     const unique = new Map<string,Primer>();
     for(const row of list) if(row.sequence && !unique.has(row.sequence))
@@ -99,7 +99,7 @@ export function AttachDialog({ doc, documents, saved, notes, close, attach }: {
   const shown=grid.filter(({p,extra})=>[p.name,p.sequence,...extra.map(x=>x[1])].join(' ').toLowerCase().includes(query.toLowerCase()));
   const headers=['Name','Sequence (5′ → 3′)',...(grid[0]?.extra.map(x=>x[0])??[]),'Review'];
   const pageSize=50;
-  const location=source==='all'?'Current project / Repository and sequence records':
+  const location=source==='repository'?'Selected repository':source==='all'?'Selected repository and workspace sequences':
     source==='file'?(filename?'Local file / '+filename:'Clipboard / Pasted sheet'):
     'Notebook / '+sheets[Number(source)]?.label;
   function column(n:number):string {
@@ -114,6 +114,7 @@ export function AttachDialog({ doc, documents, saved, notes, close, attach }: {
     <button className={buttonClass} onClick={close}>Cancel</button>
     <button disabled={!chosen.length} className={primaryButtonClass} onClick={()=>{attach(chosen);close();}}>Attach selected ({chosen.length})</button>
   </>}>
+    <div className="mb-3">{repositorySelector}</div>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div><span className="mr-2 opacity-60">From</span><strong>{location}</strong></div>
       <div><span className="mr-2 opacity-60">Attach to</span><strong>{doc.name}</strong></div>
@@ -121,7 +122,8 @@ export function AttachDialog({ doc, documents, saved, notes, close, attach }: {
     <div className="flex flex-wrap gap-2">
       <select className={buttonClass} aria-label="Primer source" value={source}
         onChange={e=>load(e.target.value,sheets[Number(e.target.value)]?.text ?? '')}>
-        <option value="all">All saved and attached primers</option>
+        <option value="all">Selected repository and attached primers</option>
+        <option value="repository">Selected repository only</option>
         <option value="file">Paste or open sheet</option>
         {sheets.map((s,i)=><option key={i} value={i}>{s.label}</option>)}
       </select>

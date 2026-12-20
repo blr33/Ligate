@@ -31,6 +31,8 @@ export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
 export interface Folder {
+  /** Absent for the workspace-wide primer repository. */
+  primerFolderId?:string;
   project?:boolean;
   id: string;
   name: string;
@@ -122,7 +124,7 @@ interface AppState {
   addFeature: (feature: Omit<Feature, 'id'>) => void;
   deleteTranslation: (featureId:string) => void;
   removeFeature: (featureId: string) => void;
-  attachPrimers: (rows: Primer[]) => void;
+  attachPrimers: (rows: Primer[],repositoryId?:string) => void;
   addPrimer: (primer: Omit<Primer, 'id'>) => void;
   removePrimer: (primerId: string) => void;
   setEnzymeSet: (enzymes: Enzyme[]) => void;
@@ -140,13 +142,14 @@ interface AppState {
   addOligos: (primers: Primer[]) => void;
   removeOligo: (id: string) => void;
   /** Change a repository primer, and every sequence that uses it with it. */
-  updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string }) => void;
+  updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string; fields?:Record<string,string> }) => void;
   /** Put a repository primer on the sequence now open, as the same object. */
   usePrimerHere: (oligoId: string) => void;
   destinationId:string|null;
   selectFolder:(id:string|null)=>void;
   renameItem:(id:string,name:string)=>void;
   createFolder: (name: string, parentId?: string | null,project?:boolean) => Folder;
+  assignPrimerFolder: (projectId:string,folderId?:string)=>void;
   renameFolder: (id: string, name: string) => void;
   removeFolder: (id: string) => void;
   moveItem: (itemId: string, folderId: string | null) => void;
@@ -160,6 +163,7 @@ interface AppState {
   /** Put the cursor between two bases, clearing any selection. */
   placeCursor: (position: number | null) => void;
   /** Type or paste bases: they replace the selection, or go in at the cursor. */
+  applyCursorEdit: (id:string,at:number,value:string|number)=>void;
   typeBases: (bases: string) => void;
   /** Backspace (backward) or Delete (forward): the selection, or one base beside the cursor. */
   deleteAtCursor: (direction: 'backward' | 'forward') => void;
@@ -575,10 +579,10 @@ export const useStore = create<AppState>((rawSet, get) => {
     get().update(doc.id, (d) => ({ ...d, features: d.features.filter((f) => f.id !== featureId) }));
   },
 
-  attachPrimers: (rows) => {
+  attachPrimers: (rows,repositoryId) => {
     const doc = get().active();
     if (!doc || !rows.length) return;
-    const saved = new Map(get().oligos.map(p => [p.sequence,p]));
+    const saved = new Map(get().oligos.filter(p=>p.repositoryId===repositoryId).map(p => [p.sequence,p]));
     const attached = new Set(doc.primers.map(p => p.sequence));
     const additions: Primer[] = [];
     const fresh: Primer[] = [];
@@ -587,11 +591,11 @@ export const useStore = create<AppState>((rawSet, get) => {
       let oligo = saved.get(row.sequence);
       if (!oligo) {
         const id = newId('oligo');
-        oligo = {...row,site:undefined,id,oligoId:id,addedAt:new Date().toISOString()};
+        oligo = {...row,repositoryId,pairId:undefined,site:undefined,id,oligoId:id,addedAt:new Date().toISOString()};
         fresh.push(oligo);
         saved.set(row.sequence,oligo);
       }
-      additions.push({...oligo,site:row.site,overhang:row.overhang??oligo.overhang,id:newId('primer'),oligoId:oligo.id});
+      additions.push({...oligo,pairId:row.pairId,site:row.site,overhang:row.overhang??oligo.overhang,id:newId('primer'),oligoId:oligo.id});
       attached.add(row.sequence);
     }
     if (!additions.length) return;
@@ -643,10 +647,11 @@ export const useStore = create<AppState>((rawSet, get) => {
   addOligos: (primers) =>
     set((s) => {
       // The same oligo ordered twice is one oligo, so match on the bases.
-      const have = new Set(s.oligos.map((o) => o.sequence));
+      const key=(p:Primer)=>JSON.stringify([p.repositoryId,p.sequence]);
+      const have = new Set(s.oligos.map(key));
       const now = new Date().toISOString();
       const fresh = primers
-        .filter((p) => !have.has(p.sequence))
+        .filter(p=>{if(have.has(key(p)))return false;have.add(key(p));return true;})
         .map((p) => ({ ...p, oligoId: p.id, addedAt: p.addedAt ?? now }));
       return { oligos: [...s.oligos, ...fresh] };
     }),
@@ -688,11 +693,21 @@ export const useStore = create<AppState>((rawSet, get) => {
     return folder;
   },
 
+  assignPrimerFolder:(projectId,folderId)=>set(s=>{
+    if(folderId&&!s.folders.some(f=>f.id===folderId))return s;
+    return {folders:s.folders.map(f=>f.project&&f.id===projectId?{...f,primerFolderId:folderId}:f)};
+  }),
   renameFolder: (id, name) =>
     set((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, name } : f)) })),
 
   removeFolder: (id) =>
     set((s) => {
+      if(s.folders.some(f=>f.id!==id&&f.primerFolderId===id)){
+        return {statusMessage:'Assign another primer directory to the linked project before removing this folder.'};
+      }
+      if(s.oligos.some(o=>o.repositoryId===id)){
+        return {statusMessage:'Move or remove the saved primers before removing this directory.'};
+      }
       // Anything inside moves up to where the folder was, rather than vanishing.
       const folder = s.folders.find((f) => f.id === id);
       const parentId = folder?.parentId ?? null;
@@ -759,6 +774,14 @@ export const useStore = create<AppState>((rawSet, get) => {
 
   placeCursor: (position) => set({ cursor: position, selection: null }),
 
+  applyCursorEdit:(id,at,value)=>{
+    const doc=get().active();
+    if(!doc || doc.id!==id || at<0 || at>doc.seq.length)return;
+    if(typeof value==='number' && (doc.topology!=='circular'||!Number.isInteger(value)||value<1||value>doc.seq.length))return;
+    const updated=typeof value==='number'?setOrigin(doc,at-(value-1)):replaceRange(doc,at,at,value);
+    set(s=>({documents:s.documents.map(d=>d.id===id?updated:d),selection:null,
+      cursor:typeof value==='number'?value-1:at+value.length}));
+  },
   typeBases: (bases) => {
     const doc = get().active();
     if (!doc || bases === '') return;

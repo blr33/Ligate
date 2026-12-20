@@ -4,11 +4,18 @@ import type { NotebookEntry, NoteBlock } from '../core/types';
 import Modal, { buttonClass, primaryButtonClass } from './Modal';
 
 export function clean(html: string) {
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: ['b','strong','i','em','s','strike','u','sub','sup','br','p','div','h2','h3','ul','ol','li','blockquote','pre','code','font','a','mark'],
-    ALLOWED_ATTR: ['color','href','start'], ALLOW_DATA_ATTR: false,
+  const result=DOMPurify.sanitize(html, {
+    RETURN_DOM:true, ADD_URI_SAFE_ATTR:['type','checked','data-checklist','color','size','start'],
+    ALLOWED_TAGS: ['b','strong','i','em','s','strike','u','sub','sup','br','p','div','h2','h3','h4','input','ul','ol','li','blockquote','pre','code','font','a','mark'],
+    ALLOWED_ATTR: ['color','size','href','start','type','checked','data-checklist'], ALLOW_DATA_ATTR: false,
     ALLOWED_URI_REGEXP: /^(https?:\/\/|mailto:)/i,
   });
+  if(!result)return "";
+  for(const el of result.querySelectorAll('input')){
+    if(el.type!=='checkbox'||!el.closest('li'))el.remove();
+    else {el.type='checkbox';el.setAttribute('contenteditable','false');}
+  }
+  return result.innerHTML;
 }
 
 export function escapeText(s: string) {
@@ -63,6 +70,7 @@ header time{white-space:nowrap}
 header span{flex:1;text-align:center}
 h1{font-size:25pt;line-height:1.15;border-bottom:1px solid #5878ef;padding-bottom:6px;margin:0 0 16px}
 h1,h2,h3,caption,.date{break-after:avoid}
+ul[data-checklist]{list-style:none;padding-left:1em}li>input[type=checkbox]{margin-right:0.5em}blockquote{margin:0 0 0 2em}
 section,pre{white-space:pre-wrap;margin:14px 0}
 .date{background:#f5f6f8;padding:14px;border-top:1px solid #abb0ba}
 .date span{border:1px solid #aaafb7;border-radius:20px;padding:5px 9px;background:#e8eaee;font-size:9pt}
@@ -89,18 +97,47 @@ export function NoteOutput({entry, links, fragment, partial, close}: {
   const [paper,setPaper] = useState('letter');
   const [landscape,setLandscape] = useState(false);
   const html = documentHtml(entry,links,opts,stamp,paper,landscape,fragment);
-  const save = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([html], {type:'text/html;charset=utf-8'}));
-    a.download = (entry.name || 'Note').replace(/[\\/:*?"<>|]/g,'_') + (partial ? ' - selection' : '') + '.html';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  const [format,setFormat]=useState('pdf');
+  const [ready,setReady]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const disabled=busy||ready!==html;
+  function print(){
+    setError('');
+    try{
+      const win=frame.current?.contentWindow;
+      if(!win?.document.querySelector('.sheet'))throw Error();
+      win.focus();
+      win.print();
+    }catch{setError('Printing is unavailable here. Save HTML and open it in your browser to print.');}
+  }
+  const save = async () => {
+    if(format==='pdf')return print();
+    const preview=frame.current?.contentDocument;
+    if(!preview)return;
+    setBusy(true);setError('');
+    try{
+      const file=format==='docx'?await (await import('./noteWord')).wordFile(preview,paper,landscape,opts.pages):
+        new Blob([html], {type:'text/html;charset=utf-8'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = (entry.name || 'Note').replace(/[\\/:*?"<>|]/g,'_') + (partial ? ' - selection' : '') + '.'+format;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }catch{setError('Export failed. Check embedded images or try saving as HTML.');}
+    finally{setBusy(false);}
   };
   return <Modal wide title={partial ? 'Print selection' : 'Print note'} onClose={close} footer={<>
+    <label className="mr-auto flex items-center gap-2 text-xs">Save as
+      <select aria-label="Save as" className={buttonClass+' bg-transparent'} disabled={busy} value={format} onChange={e=>setFormat(e.target.value)}>
+        <option value="pdf">PDF</option><option value="html">HTML</option><option value="docx">Word (.docx)</option>
+      </select>
+    </label>
     <button className={buttonClass} onClick={close}>Cancel</button>
-    <button className={buttonClass} onClick={save}>Save HTML</button>
-    <button className={primaryButtonClass} onClick={() => frame.current?.contentWindow?.print()}>Print…</button>
+    <button className={buttonClass} disabled={disabled} onClick={save}>{busy?'Saving…':'Save '+(format==='docx'?'Word':format.toUpperCase())}</button>
+    <button className={primaryButtonClass} disabled={disabled} onClick={print}>Print…</button>
   </>}>
+    {error&&<p role="alert" className="text-red-600">{error}</p>}
     <div className="flex flex-wrap gap-3 pb-3">
       <label>Paper <select value={paper} onChange={e=>setPaper(e.target.value)}>
         <option value="letter">Letter</option><option value="A4">A4</option><option value="legal">Legal</option>
@@ -110,7 +147,7 @@ export function NoteOutput({entry, links, fragment, partial, close}: {
         <input type="checkbox" checked={opts[k]} onChange={() => setOpts({...opts,[k]:!opts[k]})}/> {defaults[k]}
       </label>)}
     </div>
-    <iframe className="h-[43vh] w-full border border-current/15 bg-white" sandbox="allow-same-origin allow-modals" title="Print preview" ref={frame} srcDoc={html}/>
-    <p className="mt-2 opacity-65">Page numbers appear on supported printers and PDF exports. Disable browser headers and footers to avoid duplicate titles.</p>
+    <iframe className="h-[43vh] w-full border border-current/15 bg-white" sandbox="allow-same-origin allow-modals" title="Print preview" ref={frame} onLoad={()=>setReady(html)} srcDoc={html}/>
+    <p className="mt-2 opacity-65">{format==='pdf'?'Choose Save as PDF in the system print dialog. ':''}Turn off browser headers and footers to avoid duplicate titles.</p>
   </Modal>;
 }

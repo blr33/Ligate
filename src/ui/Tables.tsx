@@ -1,12 +1,16 @@
+import {PrimerLocation} from './RepositoryContext';
 import { useMemo, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme, overhangKind } from '../core/enzymes';
 import {meltingTemp} from '../core/primers';
 import {displaySites,type DisplaySite} from './primerSites';
 import { gcContent, subsequence } from '../core/sequence';
-import type { DnaSequence } from '../core/types';
+import {EditAnnotation} from './EditAnnotation';
+import type { DnaSequence,Feature } from '../core/types';
 import { featureColor } from '../core/types';
-import type { Selection } from '../state/store';
+import Modal from './Modal';
+import {newId} from '../core/sequence';
+import {useStore,type Selection} from '../state/store';
 import { CODING_TYPES } from './SequenceView';
 import { formatBases } from './geometry';
 
@@ -82,6 +86,7 @@ export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Com
 
 export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }: Common & { hidden:Set<string>; toggleHidden:(id:string)=>void; onRemove: (id: string) => void }) {
   const [query,setQuery] = useState('');
+  const [editing,setEditing]=useState<Feature|null>(null);
   const [translations,setTranslations] = useState(false);
   const visibilityKey = (id:string) => (translations?'translation/':'')+doc.id+'/'+id;
   const [filter,setFilter] = useState('');
@@ -91,6 +96,7 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
   if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
     <Scroll>
+      {editing && <EditAnnotation doc={doc} feature={editing} onClose={()=>setEditing(null)}/>}
       <div className="flex flex-wrap items-center gap-2 p-2">
         <input type="search" aria-label="Find annotation" className="w-32 flex-1 rounded border border-current/20 px-2 py-1"
           value={query} placeholder="Find by name" onChange={e=>setQuery(e.target.value)}/>
@@ -117,6 +123,7 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
             && f.name.toLowerCase().includes(query.trim().toLowerCase())).map((f) => (
             <tr
               key={f.id}
+              onDoubleClick={()=>setEditing(f)}
               data-translation-row={translations ? f.id : undefined}
               className="cursor-pointer hover:bg-current/5"
               onClick={e => onSelect({ start: f.start, end: f.end, strand: f.strand }, e.shiftKey)}
@@ -127,14 +134,15 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
               </td>
               <td className={`${td} opacity-70`}>{f.type}</td>
               <td className={td} title={formatBases(f.end-f.start+(f.end<f.start?doc.seq.length:0))+' bp'}>
-                {formatBases(f.start+1)}–{formatBases(f.end)} {f.strand===1?'→':'←'}
+                {formatBases(f.start+1)}–{formatBases(f.end>doc.seq.length?f.end-doc.seq.length:f.end)} {f.strand===1?'→':'←'}
               </td>
               <td className={td} aria-label="Visibility">
                 <input aria-label={'Show '+f.name} type="checkbox" disabled={translations && hidden.has(doc.id+'/'+f.id)}
                   checked={!hidden.has(visibilityKey(f.id)) && !hidden.has(doc.id+'/'+f.id)}
                   onClick={e=>e.stopPropagation()} onChange={()=>toggleHidden(visibilityKey(f.id))}/>
               </td>
-              <td className={td}>
+              <td className={td} aria-label="Actions">
+                <button aria-label={'Edit '+f.name} className="mr-2 hover:underline" onClick={e=>{e.stopPropagation();setEditing(f);}}>Edit</button>
                 {!translations && <button
                   className="opacity-50 hover:text-coral hover:opacity-100"
                   onClick={(e) => { e.stopPropagation(); onRemove(f.id); }}
@@ -150,105 +158,99 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
   );
 }
 
-export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
-  onRemove: (id: string) => void;
-  /** Leave out when the panel's own Create button offers primer design. */
-  onDesign?: () => void;
-}) {
-  const bindings = useMemo(() => displaySites(doc), [doc]);
-  if (doc.primers.length === 0) {
-    return (
-      <Empty>
-        <p>No primers yet.</p>
-        <p className="mt-1">Select bases on the sequence, then Create › Forward primer or Reverse primer.</p>
-        {onDesign && (
-          <button
-            className="mt-3 rounded bg-navy px-3 py-1.5 text-white dark:bg-teal dark:text-navy"
-            onClick={onDesign}
-          >
-            Design primers…
-          </button>
-        )}
-      </Empty>
-    );
+export function PrimersTable({doc,onSelect,actions,children}:Common & {actions:React.ReactNode;children:React.ReactNode}){
+  const bindings=useMemo(()=>displaySites(doc),[doc]);
+  const [tab,setTab]=useState('Primers');
+  const [checked,setChecked]=useState<string[]>([]);
+  const [confirm,setConfirm]=useState<string[]|null>(null);
+  const selected=doc.primers.filter(p=>checked.includes(p.id));
+  const pairs=new Map<string,typeof doc.primers>();
+  for(const p of doc.primers){
+    if(p.pairId)pairs.set(p.pairId,[...(pairs.get(p.pairId)??[]),p]);
   }
-  return (
-    <Scroll>
-      <div className="flex items-center justify-between px-3 py-2">
-        <span className="opacity-60">{`${doc.primers.length} primer${doc.primers.length === 1 ? '' : 's'}`}</span>
-        {onDesign && (
-          <button
-            className="rounded bg-navy px-2.5 py-1 text-[12px] text-white dark:bg-teal dark:text-navy"
-            onClick={onDesign}
-          >
-            Design primers…
-          </button>
-        )}
+  const paired=[...pairs.values()].filter(list=>list.length===2);
+  const rows=tab==='Pairs'?paired.flat():doc.primers;
+  const all=rows.length>0 && rows.every(p=>checked.includes(p.id));
+  const chosen=rows.filter(p=>checked.includes(p.id));
+  function edit(ids:string[],mode:'detach'|'pair'|'unpair'){
+    const group=mode==='pair'?newId('pair'):undefined;
+    const old=new Set(selected.map(p=>p.pairId).filter(Boolean));
+    useStore.getState().update(doc.id,d=>({...d,primers:d.primers.flatMap(p=>{
+      const included=ids.includes(p.id);
+      if(included && mode==='detach')return [];
+      if(included && group)return [{...p,pairId:group}];
+      if(p.pairId && (included || old.has(p.pairId))){
+        const next={...p};
+        delete next.pairId;
+        return [next];
+      }
+      return [p];
+    })}));
+    setChecked([]);
+    setConfirm(null);
+  }
+  return <div className="flex h-full flex-col">
+    <div role="tablist" className="flex shrink-0 border-b border-current/10 pr-8">
+      {['Primers','Pairs','Repository'].map(t=><button role="tab" key={t} aria-selected={t===tab}
+        className="border-b-2 border-transparent px-4 py-3 uppercase tracking-wide aria-selected:border-teal aria-selected:text-teal"
+        onClick={()=>{setTab(t);setChecked([]);}}>{t}</button>)}
+    </div>
+    {tab==='Repository'?<div className="min-h-0 flex-1 overflow-auto">{children}</div>:<>
+      <div className="min-h-24 flex-1 overflow-auto px-3">
+        <table className="w-full text-center tabular-nums" aria-label="Attached primers">
+          <thead className="sticky top-0 z-10 bg-white dark:bg-navy-700">
+            <tr className="border-b border-current/15 [&_th]:px-1 [&_th]:py-3 [&_th]:font-medium">
+              <th><input type="checkbox" aria-label="Select all primers" disabled={!rows.length} checked={all}
+                ref={el=>{if(el)el.indeterminate=!!chosen.length&&!all;}} onChange={()=>setChecked(all?[]:rows.map(p=>p.id))}/></th>
+              <th>Name</th><th>Nucleotide Type</th><th>Position</th><th>T<sub>m</sub></th>
+            </tr>
+          </thead>
+          <tbody>{rows.map((p,index)=>{
+            const hits=bindings.filter(b=>b.primerId===p.id);
+            const first=hits[0];
+            return <tr key={p.id} data-attached-primer={p.id} aria-selected={checked.includes(p.id)}
+              className={'hover:bg-current/5 aria-selected:bg-teal/10 [&_td]:px-1 [&_td]:py-2.5 '+(tab==='Pairs' && index%2?'border-b border-current/15':'')}>
+              <td aria-label="Select"><input type="checkbox" aria-label={'Select primer '+p.name} checked={checked.includes(p.id)}
+                onChange={e=>setChecked(e.target.checked?[...checked,p.id]:checked.filter(id=>id!==p.id))}/></td>
+              <td aria-label={p.name} title={p.sequence+' · '+p.sequence.length+' nt · '+(gcContent(p.sequence)*100).toFixed(1)+'% GC'}>
+                <button id={'primer-row-'+p.id} className="max-w-32 truncate hover:underline focus:bg-teal/20"
+                  onClick={e=>first&&onSelect({start:first.start,end:first.end,strand:first.strand},e.shiftKey)}>{p.name}</button>
+                <div className="max-w-40 text-[10px] opacity-65"><PrimerLocation primer={p}/></div>
+              </td>
+              <td>DNA</td>
+              <td>{!hits.length?'No site':hits.map((b,i)=><button key={i} title={describeBinding(b)}
+                className="mx-1 whitespace-nowrap hover:underline" onClick={e=>onSelect({start:b.start,end:b.end,strand:b.strand},e.shiftKey)}>
+                {b.strand===1?'+/ '+b.end:'−/ '+(b.start+1)}
+                {b.mismatches>0&&<span className="ml-1 text-amber">{b.mismatches}✕</span>}
+              </button>)}</td>
+              <td className="whitespace-nowrap">{meltingTemp(p.sequence).toFixed(1)}°C</td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!rows.length&&<Empty>{tab==='Pairs'?'Select two primers under Primers, then choose Pair selected in Bulk Actions.':'No primers yet.'}</Empty>}
       </div>
-      <table className="w-full text-[12px]">
-        <thead>
-          <tr>
-            <th className={th}>Name</th>
-            <th className={th}>Sequence</th>
-            <th className={th}>Length</th>
-            <th className={th}>GC</th>
-            <th className={th}>Tm</th>
-            <th className={th}>Binds</th>
-            <th className={th} />
-          </tr>
-        </thead>
-        <tbody>
-          {doc.primers.map((p) => {
-            const hits = bindings.filter((b) => b.primerId === p.id);
-            const first = hits[0];
-            return (
-              <tr key={p.id} data-attached-primer={p.id} className="hover:bg-current/5">
-                <td className={td}>
-                  {first ? (
-                    <button id={`primer-row-${p.id}`} className="cursor-pointer whitespace-nowrap text-left hover:underline focus:bg-teal/20"
-                      title={hits.length === 1 ? describeBinding(first) : 'Select first site. Use Binds to choose another.'}
-                      onClick={e => onSelect({ start: first.start, end: first.end, strand: first.strand }, e.shiftKey)}>
-                      {p.name}
-                    </button>
-                  ) : p.name}
-                </td>
-                <td className={`${td} seq-mono`}>{p.sequence}</td>
-                <td className={td}>{p.sequence.length} nt</td>
-                <td className={td}>{(gcContent(p.sequence) * 100).toFixed(0)}%</td>
-                <td className={td}>{meltingTemp(p.sequence).toFixed(1)} °C</td>
-                <td className={td}>
-                  {hits.length === 0 ? (
-                    <span className="opacity-50">no site</span>
-                  ) : (
-                    hits.map((b, i) => (
-                      <button
-                        key={i}
-                        className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
-                        title={describeBinding(b)}
-                        onClick={e => onSelect({ start: b.start, end: b.end, strand: b.strand }, e.shiftKey)}
-                      >
-                        {`${formatBases(b.start + 1)} ${b.strand === 1 ? '→' : '←'}`}
-                        {b.mismatches > 0 && <span className="ml-1 text-amber">{`${b.mismatches}✕`}</span>}
-                      </button>
-                    ))
-                  )}
-                </td>
-                <td className={td}>
-                  <button className="opacity-50 hover:text-coral hover:opacity-100" onClick={() => onRemove(p.id)}>
-                    Detach
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <Note>
-        Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt. A number beside a
-        site counts differences from the template. Manually placed annotations show the selected coordinates.
-      </Note>
-    </Scroll>
-  );
+      <div className="relative mx-4 border-b border-current/15 py-3">
+        <select aria-label="Bulk Actions" value="" disabled={!chosen.length} className="bg-transparent disabled:opacity-40"
+          onChange={e=>{
+            const ids=chosen.map(p=>p.id);
+            if(e.target.value==='detach')setConfirm(ids);
+            else edit(ids,e.target.value==='pair'?'pair':'unpair');
+          }}>
+          <option disabled value="">Bulk Actions{chosen.length?' ('+chosen.length+')':''}</option>
+          <option value="pair" disabled={chosen.length!==2 || chosen.some(p=>p.pairId && (pairs.get(p.pairId)?.length??0)>1)}>Pair selected</option>
+          <option value="unpair" disabled={!chosen.some(p=>p.pairId)}>Unpair selected</option>
+          <option value="detach">Detach selected</option>
+        </select>
+      </div>
+    </>}
+    <div className="mx-4 grid grid-cols-2 gap-4 border-b border-current/15 py-3">{actions}</div>
+    <button className="m-4 mt-3 rounded bg-red-600 py-2 text-white disabled:opacity-40" disabled={!doc.primers.length}
+      onClick={()=>setConfirm(doc.primers.map(p=>p.id))}>Detach all primers</button>
+    {confirm&&<Modal title="Detach primers" onClose={()=>setConfirm(null)} footer={<>
+      <button onClick={()=>setConfirm(null)}>Cancel</button>
+      <button className="rounded bg-red-600 px-3 py-2 text-white" onClick={()=>edit(confirm,'detach')}>Detach</button>
+    </>}>Detach {confirm.length} from {doc.name}? Repository entries will be kept.</Modal>}
+  </div>;
 }
 
 export function HistoryList({ doc }: { doc: DnaSequence }) {

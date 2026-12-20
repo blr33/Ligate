@@ -81,3 +81,11 @@ The directory tree determines where files live. The index remembers their last r
 - **Other files.** Unregistered files are left alone. Renaming a folder inside Ligate moves the managed records. Unrelated files stay at their original paths. The old directory is removed only if empty. Use a dedicated empty directory for a new workspace.
 
 There is no live filesystem watcher. External edits during a session can cause a save conflict. Save a recovery copy to a new empty directory before reconciling concurrent changes. A workspace is a multi-file format. Always back it up as a unit.
+
+## Primer repositories
+
+The workspace index stores shared primer records in `oligos`. A missing `repositoryId` means the global repository for this workspace. Otherwise the ID points to a workspace folder. A project may store an optional `primerFolderId` pointing to its default repository folder. Omission selects Global. Changing the default leaves existing records in place. Each attached primer can link back to one saved record through `oligoId`. An attachment without a matching record belongs to the sequence alone. An optional `pairId` groups two attachments within a sequence.
+
+Saving a nonempty repository writes a UTF-8 `Primers.csv` with the columns Name, Sequence and Notes, followed by additional spreadsheet columns stored in the optional `fields` dictionary on each primer. The global CSV sits at the workspace root. Other CSVs sit in the assigned directories. The index retains identifiers, dates and links omitted from CSV. Emptying a repository removes its managed CSV on save. Browser-only work has no disk CSV until a folder is selected.
+
+CSV files are generated copies. Keep manual spreadsheet changes under another filename and import them through the repository. Ligate checks before overwriting a changed CSV. If an external edit blocks opening, move the changed CSV aside, reopen the workspace, and review the changes before importing. Back up the whole workspace to keep links and history.

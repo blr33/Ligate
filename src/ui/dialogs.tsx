@@ -1,3 +1,6 @@
+import {copied} from './CopyNotice';
+import {useStore} from '../state/store';
+import {RepositoryDestination} from './RepositoryContext';
 import {FileDrop} from './FileDrop';
 import {importFile,OPENABLE_EXTENSIONS} from '../core/formats';
 import {readRecord} from './projectFiles';
@@ -171,6 +174,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
         <button className={buttonClass} onClick={()=>{setSequence(region);setTail(null);}}>Reset to selection</button>
         <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/> Save to repository</label>
       </div>
+      <RepositoryDestination enabled={keep}/>
 
       <div className="mt-3 flex items-center gap-3 text-xs">
         <label className="shrink-0">Overhang <input type="number" min={0} max={clean.length} className="w-14 rounded border border-current/15 px-1 py-1"
@@ -234,6 +238,7 @@ export function DesignPrimersDialog({ doc, selection, onAdd, onClose }: {
         </>
       }
     >
+      <RepositoryDestination enabled={false}/>
       <p className="mb-3 opacity-65">
         {selection
           ? `A pair that amplifies bases ${formatBases(region.start + 1)}–${formatBases(region.end)} (${formatBases(region.end - region.start)} bp).`
@@ -1832,7 +1837,7 @@ export function CodonDialog({ doc, documents, selection, onOpen, onClose }: {
  * base typed on the sequence is the first letter of what lands here.
  */
 export function EditBasesDialog({ mode, doc, start, end, initial, onClose, onApply }: {
-  mode: 'insert' | 'replace' | 'delete';
+  mode: 'insert' | 'replace' | 'delete' | 'cut';
   doc: DnaSequence;
   start: number;
   end: number;
@@ -1843,13 +1848,27 @@ export function EditBasesDialog({ mode, doc, start, end, initial, onClose, onApp
   const [bases, setBases] = useState(initial);
   const removed = end - start;
   const clean = normalizeSeq(bases);
-  const apply = () => {
-    if (mode !== 'delete' && clean === '') return;
-    onApply(start, end, mode === 'delete' ? '' : clean);
+  const removing=mode==='delete'||mode==='cut';
+  const [writing,setWriting]=useState(false);
+  const [error,setError]=useState('');
+  const apply = async () => {
+    if (writing || (!removing && clean === '')) return;
+    if(mode==='cut'){
+      const text=subsequence(doc,start,end);
+      if(end>doc.seq.length){setError('Select a range that does not cross the sequence origin.');return;}
+      setWriting(true);
+      try{await navigator.clipboard.writeText(text);}
+      catch{setWriting(false);setError('Could not copy to the clipboard. No bases were removed.');return;}
+      if(useStore.getState().active()!==doc){
+        setWriting(false);setError('The sequence changed. No bases were removed.');return;
+      }
+      copied(text);
+    }
+    onApply(start, end, removing ? '' : clean);
     onClose();
   };
 
-  const title = mode === 'delete'
+  const title = mode==='cut'?'Cut bases?':mode === 'delete'
     ? `Delete ${removed.toLocaleString('en-US')} base${removed === 1 ? '' : 's'}?`
     : mode === 'replace'
       ? `Replace bases ${start + 1}\u2013${end}?`
@@ -1858,20 +1877,21 @@ export function EditBasesDialog({ mode, doc, start, end, initial, onClose, onApp
   return (
     <Modal
       title={title}
-      onClose={onClose}
+      onClose={()=>{if(!writing)onClose();}}
       footer={
         <>
-          <button className={buttonClass} onClick={onClose}>Cancel</button>
-          <button className={primaryButtonClass} disabled={mode !== 'delete' && clean === ''} onClick={apply}>
-            {mode === 'delete' ? 'Delete' : 'Enter'}
+          <button className={buttonClass} disabled={writing} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} autoFocus={removing} disabled={writing||(!removing && clean === '')} onClick={apply}>
+            {mode==='cut'?'Cut':mode === 'delete' ? 'Delete' : 'Enter'}
           </button>
         </>
       }
     >
-      {mode === 'delete' ? (
+      {error&&<p role="alert" className="mb-2 text-red-600">{error}</p>}
+      {removing ? (
         <>
           <p className="mb-2 opacity-70">
-            {`Bases ${start + 1}\u2013${end} of ${doc.name} will be removed. Annotations move with the bases, and the change can be undone.`}
+            {`Bases ${start + 1}\u2013${end} of ${doc.name} will be ${mode==='cut'?'copied to the clipboard and removed':'removed'}. Annotations move with the bases, and the change can be undone.`}
           </p>
           <p className="seq-mono break-all rounded bg-current/5 p-2">{preview(doc.seq.slice(start, end))}</p>
         </>

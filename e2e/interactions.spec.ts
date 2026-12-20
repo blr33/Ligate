@@ -14,6 +14,7 @@ test('click, copy, right-click, double-click and full translation label', async 
   await expect(box).toBeFocused();
   await page.keyboard.press('ControlOrMeta+C');
   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('ATG');
+  await expect(page.getByText('Copied to clipboard: ATG')).toBeVisible();
   await page.getByRole('button',{name:/^AmpR, S2, bases /}).first().click({button:'right'});
   await expect(box).toHaveValue('AGT');
   await page.getByRole('menuitem',{name:/^Copy (Ctrl|⌘)/}).click();
