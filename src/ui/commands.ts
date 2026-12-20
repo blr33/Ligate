@@ -44,6 +44,7 @@ export interface CommandContext {
     addFeatureFromSelection: () => void;
     addPrimerFromSelection: () => void;
     designPrimers: () => void;
+    detectFeatures: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -137,8 +138,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'feat.add', label: 'Add Feature from Selection…', run: a.addFeatureFromSelection, enabled: sel },
         { id: 'feat.edit', label: 'Edit Feature…', enabled: false },
         { id: 'feat.delete', label: 'Delete Feature', enabled: false },
-        { id: 'feat.autoAnnotate', label: 'Auto-Annotate', enabled: false, separatorBefore: true },
-        { id: 'feat.detectCommon', label: 'Detect Common Features', enabled: false },
+        { id: 'feat.detectCommon', label: 'Detect Common Features…', run: a.detectFeatures, enabled: doc, separatorBefore: true },
         { id: 'feat.importSet', label: 'Import Feature Set…', enabled: false, separatorBefore: true },
       ],
     },
