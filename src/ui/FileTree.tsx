@@ -84,9 +84,9 @@ function FolderRow({
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTarget(folder.id); }}
         onDragLeave={() => setDropTarget(undefined)}
         onDrop={(e) => {
-          e.stopPropagation();
+          // Files from the computer fall through to the window, which opens them.
           const id = e.dataTransfer.getData('text/ligate-item');
-          if (id) onMove(id, folder.id);
+          if (id) { e.stopPropagation(); onMove(id, folder.id); }
           setDropTarget(undefined);
         }}
       >
