@@ -3,6 +3,7 @@ import { cleanPastedBases, COPY_SPECIAL_LABELS, copySpecial, type CopySpecial } 
 import type { CutSite } from '../core/enzymes';
 import { frameRow } from '../core/orf';
 import { findBindings } from '../core/primers';
+import { residueColor } from '../core/protein';
 import { complement, reverseComplement, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import { featureColor } from '../core/types';
@@ -26,7 +27,7 @@ interface Props {
   onDelete?: (direction: 'backward' | 'forward') => void;
   onCreateAnnotation?: () => void;
   onCreatePrimer?: (strand: Strand) => void;
-  onMessage?: (message: string) => void;
+  onMessage?: (message: string | null) => void;
 }
 
 /** Bases per line never drops below this, however narrow the window. */
@@ -55,6 +56,11 @@ export default function SequenceView({
   const dragging = useRef(false);
   const revealAfterKey = useRef(false);
   const [focused, setFocused] = useState(false);
+  /**
+   * Bases typed but not yet put in. As in Benchling, typing gathers them and
+   * Enter opens the box that confirms the insertion.
+   */
+  const [typed, setTyped] = useState('');
   const [menu, setMenu] = useState<MenuState | null>(null);
   const length = doc.seq.length;
   const caret = cursor === null ? null : Math.max(0, Math.min(cursor, length));
@@ -141,6 +147,10 @@ export default function SequenceView({
     e.preventDefault();
     setMenu(null);
     focusInput();
+    if (typed !== '') {
+      clearTyped();
+      onMessage?.('Nothing inserted.');
+    }
     if (e.shiftKey && (selection || caret !== null)) {
       if (anchor.current === null || !(selection && (anchor.current === selection.start || anchor.current === selection.end))) {
         anchor.current = selection ? selection.start : caret;
@@ -189,6 +199,8 @@ export default function SequenceView({
     onType?.(bases);
   };
 
+  const clearTyped = () => setTyped('');
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key;
@@ -208,18 +220,44 @@ export default function SequenceView({
     }
 
     if (key === 'Escape') {
-      // Escape closes the right-click menu first, and only then drops the selection.
+      // Escape closes the right-click menu first, then drops what was typed,
+      // and only then the selection.
       if (menu) {
         setMenu(null);
         return;
       }
+      if (typed !== '') {
+        clearTyped();
+        onMessage?.('Nothing inserted.');
+        return;
+      }
       if (selection) onPlaceCursor?.(anchor.current === selection.start ? selection.end : selection.start);
+      return;
+    }
+    if (key === 'Backspace' && typed !== '') {
+      e.preventDefault();
+      const left = typed.slice(0, -1);
+      setTyped(left);
+      onMessage?.(left === '' ? null : typingMessage(left));
       return;
     }
     if (key === 'Backspace' || key === 'Delete') {
       e.preventDefault();
       if (editable) onDelete?.(key === 'Backspace' ? 'backward' : 'forward');
       return;
+    }
+    if (key === 'Enter') {
+      e.preventDefault();
+      if (typed !== '') {
+        onType?.(typed);
+        clearTyped();
+      }
+      return;
+    }
+
+    if (typed !== '' && (key.startsWith('Arrow') || key === 'Home' || key === 'End')) {
+      clearTyped();
+      onMessage?.('Nothing inserted.');
     }
 
     const moves: Record<string, number> = {
@@ -254,7 +292,10 @@ export default function SequenceView({
       if (!editable) return;
       if (TYPABLE.test(key)) {
         revealAfterKey.current = true;
-        onType?.(key.toUpperCase() === 'U' ? 'T' : key.toUpperCase());
+        const base = key.toUpperCase() === 'U' ? 'T' : key.toUpperCase();
+        const next = typed + base;
+        setTyped(next);
+        onMessage?.(typingMessage(next));
       } else if (key !== ' ') {
         onMessage?.(`"${key}" is not a base. Type A, C, G, T or an IUPAC code such as N.`);
       }
@@ -347,8 +388,8 @@ export default function SequenceView({
                 <div
                   className="pointer-events-none absolute inset-y-0"
                   style={{
-                    left: `${GUTTER + highlight.from - start}ch`,
-                    width: `${highlight.to - highlight.from}ch`,
+                    left: `${(GUTTER + highlight.from - start) * charWidth}px`,
+                    width: `${(highlight.to - highlight.from) * charWidth}px`,
                     background: SELECTION_FILL,
                   }}
                 />
@@ -356,7 +397,7 @@ export default function SequenceView({
               {caretHere && (
                 <div
                   className={`pointer-events-none absolute inset-y-0 w-[2px] -translate-x-px ${focused ? 'seq-caret bg-navy dark:bg-teal' : 'bg-current opacity-30'}`}
-                  style={{ left: `${GUTTER + (caret as number) - start}ch` }}
+                  style={{ left: `${(GUTTER + (caret as number) - start) * charWidth}px` }}
                 />
               )}
             </div>
@@ -392,6 +433,10 @@ export default function SequenceView({
       )}
     </div>
   );
+}
+
+function typingMessage(bases: string): string {
+  return `Typing ${bases} \u2014 press Enter to insert ${bases.length} base${bases.length === 1 ? '' : 's'}, Escape to drop them.`;
 }
 
 function isMac(): boolean {
@@ -454,7 +499,7 @@ const LineContent = memo(function LineContent({
       </div>
       {showFrames && FRAMES.map((frame) => (
         <div key={`f${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
             {`+${frame + 1}`}
           </span>
           <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
@@ -462,20 +507,45 @@ const LineContent = memo(function LineContent({
       ))}
       {showFrames && FRAMES.map((frame) => (
         <div key={`r${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
             {`-${frame + 1}`}
           </span>
           <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
         </div>
       ))}
       {translations.map((row) => (
-        // The bar below names the feature, so the row itself carries only the letters.
-        <div key={row.featureId} className="flex" style={{ color: row.color }} title={`Translation of ${row.name}`}>
-          <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
-          <span className="whitespace-pre">{row.text}</span>
+        // Each residue is a coloured chevron over its own codon, pointing the
+        // way the gene is read, as Benchling draws a translation.
+        <div
+          key={row.featureId}
+          className="relative mt-0.5 h-[14px]"
+          style={{ marginLeft: `${GUTTER * charWidth}px` }}
+          title={`Translation of ${row.name}`}
+        >
+          {row.residues.map((residue) => {
+            const span = (residue.end - residue.start) * charWidth;
+            const tip = Math.min(3.5, span * 0.3);
+            return (
+              <span
+                key={residue.start}
+                className="absolute top-0 h-[14px] text-center text-[10px] leading-[14px] text-navy"
+                style={{
+                  left: `${(residue.start - start) * charWidth}px`,
+                  width: `${span}px`,
+                  backgroundColor: residueColor(residue.letter),
+                  clipPath: row.strand === 1
+                    ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
+                    : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
+                }}
+                title={`${residue.letter} at ${row.name}`}
+              >
+                {residue.letter}
+              </span>
+            );
+          })}
         </div>
       ))}
-      <AnnotationLanes doc={doc} start={start} width={width} onSelect={onSelect} />
+      <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
     </>
   );
 });
@@ -750,7 +820,7 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
       className="mb-0.5 block"
       width={width * charWidth}
       height={rows.length * PRIMER_ROW}
-      style={{ marginLeft: `${GUTTER}ch` }}
+      style={{ marginLeft: `${GUTTER * charWidth}px` }}
       role="img"
       aria-label="Primers"
     >
@@ -835,10 +905,12 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
  * overlap are stacked on separate rows. Primers are drawn above the bases
  * instead, as arrows.
  */
-function AnnotationLanes({ doc, start, width, onSelect }: {
+function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
   doc: DnaSequence;
   start: number;
   width: number;
+  /** Bars are placed in pixels: a `ch` here would be the label's own smaller font. */
+  charWidth: number;
   onSelect: (selection: Selection | null) => void;
 }) {
   const end = start + width;
@@ -874,7 +946,7 @@ function AnnotationLanes({ doc, start, width, onSelect }: {
   if (rows.length === 0) return null;
 
   return (
-    <div className="mt-1" style={{ marginLeft: `${GUTTER}ch` }}>
+    <div className="mt-1" style={{ marginLeft: `${GUTTER * charWidth}px` }}>
       {rows.map((row, r) => (
         <div key={r} className="relative h-[15px]">
           {row.map((band) => {
@@ -884,24 +956,25 @@ function AnnotationLanes({ doc, start, width, onSelect }: {
             // The point is drawn only on the end where the annotation really stops.
             const pointsRight = band.strand === 1 && band.end <= end;
             const pointsLeft = band.strand === -1 && band.start >= start;
-            const tip = Math.min(0.6, span * 0.35);
+            // The point is as wide as a base, so it never eats the bar on a short feature.
+            const tip = Math.min(charWidth * 0.7, span * charWidth * 0.35);
             const clip = pointsRight
-              ? `polygon(0 0, calc(100% - ${tip}em) 0, 100% 50%, calc(100% - ${tip}em) 100%, 0 100%)`
+              ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
               : pointsLeft
-                ? `polygon(${tip}em 0, 100% 0, 100% 100%, ${tip}em 100%, 0 50%)`
+                ? `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`
                 : undefined;
             return (
               <button
                 key={band.id}
                 className="absolute top-0 h-[13px] overflow-hidden rounded-[2px] text-left text-[10px] leading-[13px] text-white"
                 style={{
-                  left: `${from}ch`,
-                  width: `${span}ch`,
+                  left: `${from * charWidth}px`,
+                  width: `${span * charWidth}px`,
                   backgroundColor: band.color,
                   clipPath: clip,
                   opacity: band.kind === 'primer' ? 0.85 : 1,
-                  paddingLeft: pointsLeft ? `${tip + 0.2}em` : '3px',
-                  paddingRight: pointsRight ? `${tip + 0.2}em` : '3px',
+                  paddingLeft: pointsLeft ? `${tip + 3}px` : '3px',
+                  paddingRight: pointsRight ? `${tip + 3}px` : '3px',
                 }}
                 title={band.title}
                 onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
@@ -919,9 +992,9 @@ function AnnotationLanes({ doc, start, width, onSelect }: {
 interface TranslationRow {
   featureId: string;
   name: string;
-  color: string;
-  /** One character per base of the line: the amino acid letter sits on its middle base. */
-  text: string;
+  strand: Strand;
+  /** One entry per codon that shows on this line, clipped to it. */
+  residues: Array<{ start: number; end: number; letter: string }>;
 }
 
 const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
@@ -940,20 +1013,18 @@ export function translationRows(doc: DnaSequence, lineStart: number, width: numb
 
     const region = doc.seq.slice(f.start, f.end);
     const protein = translate(f.strand === 1 ? region : reverseComplement(region));
-    const cells = new Array<string>(width).fill(' ');
+    const residues: TranslationRow['residues'] = [];
 
     for (let codon = 0; codon < protein.length; codon++) {
-      // The middle base of the codon carries the letter.
-      const middle = f.strand === 1
-        ? f.start + codon * 3 + 1
-        : f.end - 1 - (codon * 3 + 1);
-      const column = middle - lineStart;
-      if (column >= 0 && column < width) cells[column] = protein[codon] as string;
+      // The three bases this residue is read from, in template coordinates.
+      const from = f.strand === 1 ? f.start + codon * 3 : f.end - (codon + 1) * 3;
+      const to = from + 3;
+      const start = Math.max(from, lineStart);
+      const end = Math.min(to, lineEnd);
+      if (end > start) residues.push({ start, end, letter: protein[codon] as string });
     }
 
-    if (cells.some((c) => c !== ' ')) {
-      rows.push({ featureId: f.id, name: f.name, color: featureColor(f), text: cells.join('') });
-    }
+    if (residues.length > 0) rows.push({ featureId: f.id, name: f.name, strand: f.strand, residues });
   }
   return rows;
 }

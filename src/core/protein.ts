@@ -178,3 +178,24 @@ export function composition(seq: string): CompositionRow[] {
     })
     .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
 }
+
+/**
+ * A colour for every residue, so a translation can be read at a glance the way
+ * Benchling draws it: one hue per amino acid, with related residues kept close
+ * in colour, and the stop codon in red.
+ */
+export const RESIDUE_COLORS: Record<string, string> = {
+  A: '#B7C7DE', V: '#A6BBD8', L: '#93AFD2', I: '#819FC9', M: '#6F93C4', // nonpolar
+  F: '#B0A4F2', W: '#9B8DF0', Y: '#8C7BEA', // aromatic
+  S: '#6FD8C4', T: '#4FCDB4', N: '#36BFA5', Q: '#22A892', // polar
+  D: '#FF8D7D', E: '#FF6B57', // acidic
+  K: '#7CBBF9', R: '#4FA3F7', H: '#2E8AE6', // basic
+  G: '#FFD27A', P: '#FFB627', C: '#E8A33D', // special
+  '*': '#C62828',
+  X: '#B0B7C3',
+};
+
+/** The colour for one residue letter, grey where the letter is not a residue. */
+export function residueColor(code: string): string {
+  return RESIDUE_COLORS[code.toUpperCase()] ?? RESIDUE_COLORS['X'] as string;
+}
