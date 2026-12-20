@@ -497,3 +497,25 @@ test('shows where a cloned sequence came from, with a link back', async ({ page 
     .getByRole('button', { name: 'pDemo' }).click();
   await expect(page.getByRole('button', { name: 'Sequence map' })).toBeVisible();
 });
+
+test('opens a GenBank file dropped on the window', async ({ page }) => {
+  const genbank = [
+    'LOCUS       pDropTest                 24 bp    DNA     circular SYN 20-DEC-2026',
+    'FEATURES             Location/Qualifiers',
+    '     misc_feature    1..12',
+    '                     /label="dropped part"',
+    'ORIGIN',
+    '        1 gaattcatgg ccatggatcc aaaa',
+    '//',
+    '',
+  ].join('\n');
+  const transfer = await page.evaluateHandle((text) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], 'pDropTest.gb', { type: 'text/plain' }));
+    return dt;
+  }, genbank);
+  await page.locator('.seq-mono').first().dispatchEvent('dragover', { dataTransfer: transfer });
+  await page.locator('.seq-mono').first().dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(page.getByText('Opened 1 sequence.')).toBeVisible();
+  await expect(page.getByText('pDropTest').first()).toBeVisible();
+});
