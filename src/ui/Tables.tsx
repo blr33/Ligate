@@ -241,20 +241,44 @@ export function HistoryList({ doc }: { doc: DnaSequence }) {
   );
 }
 
-export function SelectionBar({ doc, selection }: { doc: DnaSequence; selection: Selection | null }) {
-  if (!selection) {
-    return (
-      <span className="opacity-55">
-        {`${formatBases(doc.seq.length)} bp · ${doc.topology} · ${(gcContent(doc.seq) * 100).toFixed(1)}% GC`}
-      </span>
+/**
+ * The bar along the bottom, as Benchling draws it: the length of the whole
+ * sequence, then the start, end, length, GC and melting temperature of what is
+ * selected. With nothing selected it shows where the cursor sits.
+ */
+export function SelectionBar({ doc, selection, cursor }: {
+  doc: DnaSequence;
+  selection: Selection | null;
+  cursor?: number | null;
+}) {
+  const fields: Array<[string, string]> = [['Bases', formatBases(doc.seq.length)]];
+
+  if (selection) {
+    const length = selection.end - selection.start;
+    const region = subsequence(doc, selection.start, selection.end);
+    fields.push(
+      ['Start', formatBases(selection.start + 1)],
+      ['End', formatBases(selection.end)],
+      ['Length', formatBases(length)],
+      ['GC', `${(gcContent(region) * 100).toFixed(2)}%`],
+      ['Melting temp', `${meltingTemp(region).toFixed(1)} \u00B0C`],
+    );
+  } else {
+    fields.push(
+      ['Position', cursor === null || cursor === undefined ? '\u2014' : formatBases(Math.min(cursor, doc.seq.length) + 1)],
+      ['Topology', doc.topology],
+      ['GC', `${(gcContent(doc.seq) * 100).toFixed(2)}%`],
     );
   }
-  const length = selection.end - selection.start;
-  const region = subsequence(doc, selection.start, selection.end);
+
   return (
-    <span>
-      {`${formatBases(selection.start + 1)}–${formatBases(selection.end)} · ${formatBases(length)} bp · `}
-      {`${(gcContent(region) * 100).toFixed(1)}% GC · Tm ${meltingTemp(region).toFixed(1)} °C`}
+    <span className="flex flex-wrap items-center gap-x-5 gap-y-0.5">
+      {fields.map(([label, value]) => (
+        <span key={label}>
+          <span className="mr-1.5 text-[10px] font-medium uppercase tracking-[0.07em] opacity-50">{label}</span>
+          <span className="tabular-nums">{value}</span>
+        </span>
+      ))}
     </span>
   );
 }

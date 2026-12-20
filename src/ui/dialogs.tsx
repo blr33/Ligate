@@ -13,20 +13,26 @@ import {
   type AlignColumn, alignRead, coverageOf, describeAlignment, parseRead,
   type ReadAlignment, type SangerRead,
 } from '../core/sanger';
-import { newId, reverseComplement, subsequence } from '../core/sequence';
+import { newId, normalizeSeq, reverseComplement, subsequence } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
 import Modal, { buttonClass, inputClass, primaryButtonClass } from './Modal';
 
+/** Annotation types that code for protein, and so can be translated. */
+export const CODING_ANNOTATION_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
+
 export function AddFeatureDialog({ selection, onAdd, onClose }: {
   selection: Selection;
-  onAdd: (name: string, type: string, strand: Strand) => void;
+  onAdd: (name: string, type: string, strand: Strand, alsoTranslate: boolean) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
   const [type, setType] = useState('misc_feature');
   const [strand, setStrand] = useState<Strand>(selection.strand);
+  const [alsoTranslate, setAlsoTranslate] = useState(false);
+  const coding = CODING_ANNOTATION_TYPES.has(type);
+  const length = selection.end - selection.start;
 
   return (
     <Modal
@@ -38,7 +44,7 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
           <button
             className={primaryButtonClass}
             disabled={name.trim() === ''}
-            onClick={() => { onAdd(name.trim(), type, strand); onClose(); }}
+            onClick={() => { onAdd(name.trim(), type, strand, coding && alsoTranslate); onClose(); }}
           >
             Save annotation
           </button>
@@ -66,6 +72,22 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
           <option value={-1}>reverse</option>
         </select>
       </label>
+      {coding && (
+        <label className="mt-3 flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={alsoTranslate}
+            onChange={(e) => setAlsoTranslate(e.target.checked)}
+          />
+          <span>
+            <span className="block">Also open the translation as a protein file</span>
+            <span className="block opacity-55">
+              {`${Math.floor(length / 3)} residues, kept beside this sequence and linked back to it.`}
+            </span>
+          </span>
+        </label>
+      )}
     </Modal>
   );
 }
@@ -1737,4 +1759,84 @@ export function CodonDialog({ doc, documents, selection, onOpen, onClose }: {
       )}
     </Modal>
   );
+}
+
+/**
+ * Confirming a change to the bases, as Benchling does: the bases being put in
+ * are shown first, and Enter commits them. Typing carries on in the box, so a
+ * base typed on the sequence is the first letter of what lands here.
+ */
+export function EditBasesDialog({ mode, doc, start, end, initial, onClose, onApply }: {
+  mode: 'insert' | 'replace' | 'delete';
+  doc: DnaSequence;
+  start: number;
+  end: number;
+  initial: string;
+  onClose: () => void;
+  onApply: (start: number, end: number, bases: string) => void;
+}) {
+  const [bases, setBases] = useState(initial);
+  const removed = end - start;
+  const clean = normalizeSeq(bases);
+  const apply = () => {
+    if (mode !== 'delete' && clean === '') return;
+    onApply(start, end, mode === 'delete' ? '' : clean);
+    onClose();
+  };
+
+  const title = mode === 'delete'
+    ? `Delete ${removed.toLocaleString('en-US')} base${removed === 1 ? '' : 's'}?`
+    : mode === 'replace'
+      ? `Replace bases ${start + 1}\u2013${end}?`
+      : `Insert bases at ${start + 1}?`;
+
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} disabled={mode !== 'delete' && clean === ''} onClick={apply}>
+            {mode === 'delete' ? 'Delete' : 'Enter'}
+          </button>
+        </>
+      }
+    >
+      {mode === 'delete' ? (
+        <>
+          <p className="mb-2 opacity-70">
+            {`Bases ${start + 1}\u2013${end} of ${doc.name} will be removed. Annotations move with the bases, and the change can be undone.`}
+          </p>
+          <p className="seq-mono break-all rounded bg-current/5 p-2">{preview(doc.seq.slice(start, end))}</p>
+        </>
+      ) : (
+        <>
+          <p className="mb-2 opacity-70">
+            {mode === 'replace'
+              ? `The ${removed.toLocaleString('en-US')} selected base${removed === 1 ? '' : 's'} of ${doc.name} will be replaced. Press Enter to confirm.`
+              : `These bases go into ${doc.name} at position ${start + 1}. Press Enter to confirm.`}
+          </p>
+          <textarea
+            className={`${inputClass} seq-mono h-24`}
+            autoFocus
+            value={bases}
+            onChange={(e) => setBases(e.target.value.toUpperCase())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                apply();
+              }
+            }}
+          />
+          <p className="mt-2 opacity-55">{`${clean.length.toLocaleString('en-US')} bases`}</p>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+/** A long stretch of bases shortened in the middle, so the box stays readable. */
+function preview(seq: string): string {
+  return seq.length <= 180 ? seq : `${seq.slice(0, 90)} … ${seq.slice(-90)}`;
 }

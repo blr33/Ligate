@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   composition, extinctionCoefficient, hydrophobicFraction, isoelectricPoint,
-  molecularWeight, netCharge, normalizeProtein, residueCount,
+  molecularWeight, netCharge, normalizeProtein, residueColor, residueCount,
 } from '../protein';
 
 describe('normalizeProtein', () => {
@@ -72,5 +72,17 @@ describe('hydrophobicFraction', () => {
   it('counts nonpolar and aromatic side chains', () => {
     expect(hydrophobicFraction('AVFS')).toBeCloseTo(0.75, 6);
     expect(hydrophobicFraction('')).toBe(0);
+  });
+});
+
+describe('residueColor', () => {
+  it('gives every amino acid, and the stop, a colour of its own', () => {
+    const codes = [...'ACDEFGHIKLMNPQRSTVWY'];
+    const colors = new Set(codes.map((c) => residueColor(c)));
+    expect(colors.size).toBe(codes.length);
+    expect(residueColor('*')).not.toBe(residueColor('A'));
+  });
+  it('falls back to grey for anything else', () => {
+    expect(residueColor('?')).toBe(residueColor('X'));
   });
 });

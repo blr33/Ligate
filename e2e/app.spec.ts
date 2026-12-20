@@ -47,7 +47,9 @@ test('finds a command in the palette and runs it', async ({ page }) => {
 test('selecting a feature updates the status bar', async ({ page }) => {
   await page.getByRole('button', { name: 'Annotations', exact: true }).click();
   await page.getByRole('cell', { name: 'lac promoter' }).click();
-  await expect(page.getByText(/bp ·.*GC · Tm/)).toBeVisible();
+  const footer = page.locator('footer');
+  await expect(footer).toContainText('Start');
+  await expect(footer).toContainText('Melting temp');
 });
 
 test('makes the plasmid linear and back again', async ({ page }) => {
@@ -86,7 +88,7 @@ test('shows features as named bars under the bases', async ({ page }) => {
   await expect(bar).toBeVisible();
   await bar.click();
   // Clicking a bar selects the feature it stands for.
-  await expect(page.getByText(/bp ·.*GC · Tm/)).toBeVisible();
+  await expect(page.locator('footer')).toContainText('Melting temp');
 });
 
 test('designs a primer pair and shows where it binds', async ({ page }) => {
@@ -434,7 +436,7 @@ test('searches every file by pasted bases, not just by name', async ({ page }) =
   await expect(search.getByText(/2 matches in 1 file, on both strands/)).toBeVisible();
   await search.getByRole('button', { name: /forward strand, bases/ }).click();
   // Opening a hit selects those bases on the sequence map.
-  await expect(page.getByText(/18 bp · 55.6% GC/)).toBeVisible();
+  await expect(page.locator('footer')).toContainText('55.56%');
 
   await search.getByLabel('Search everything').fill('lac');
   await expect(search.getByRole('button', { name: /lac promoter, promoter/ })).toBeVisible();
@@ -559,15 +561,18 @@ test.describe('editing bases in Sequence Map', () => {
     const before = await sequenceLength(page);
     const at = await gap(page, 0, 3);
     await page.mouse.click(at.x, at.y);
+    // Typing gathers the bases; Enter opens the box, and Enter again commits.
     await page.keyboard.type('gattaca');
+    await expect(page.locator('footer')).toContainText('Typing GATTACA');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: /Insert bases at 4/ })).toBeVisible();
+    await page.keyboard.press('Enter');
     await expect(page.locator('[data-bases]').first()).toContainText('GATTACA');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('Backspace');
-    expect(await sequenceLength(page)).toBe(before + 5);
-    await page.keyboard.press('ArrowLeft');
+    expect(await sequenceLength(page)).toBe(before + 7);
+    // One base beside the cursor goes without a box, since undo is one keystroke.
     await page.mouse.click(at.x, at.y);
     await page.keyboard.press('Delete');
-    expect(await sequenceLength(page)).toBe(before + 4);
+    expect(await sequenceLength(page)).toBe(before + 6);
   });
 
   test('copy, then paste somewhere else', async ({ page, context }) => {
@@ -585,6 +590,8 @@ test.describe('editing bases in Sequence Map', () => {
     const there = await gap(page, 1, 4);
     await page.mouse.click(there.x, there.y);
     await page.keyboard.press('ControlOrMeta+V');
+    await expect(page.getByRole('dialog', { name: /Insert bases/ })).toBeVisible();
+    await page.keyboard.press('Enter');
     expect(await sequenceLength(page)).toBe(before + 10);
   });
 
@@ -619,5 +626,77 @@ test.describe('editing bases in Sequence Map', () => {
     await bar.getByRole('button', { name: 'Alignments' }).click();
     await page.getByRole('button', { name: /Create alignment/ }).click();
     await expect(page.getByRole('menuitem', { name: /Align sequencing reads/ })).toBeVisible();
+  });
+
+  test('deleting a selection asks first', async ({ page }) => {
+    const before = await sequenceLength(page);
+    const from = await gap(page, 0, 2);
+    const to = await gap(page, 0, 12);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press('Backspace');
+    const ask = page.getByRole('dialog', { name: /Delete 10 bases/ });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    // Nothing was removed, and the selection is still there to try again.
+    await expect(page.locator('footer')).toContainText(`${before.toLocaleString('en-US')}`);
+    await page.keyboard.press('Backspace');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    expect(await sequenceLength(page)).toBe(before - 10);
+  });
+
+  test('the bottom bar reads like Benchling, and gives the cursor position', async ({ page }) => {
+    const footer = page.locator('footer');
+    await expect(footer).toContainText('Bases');
+    await expect(footer).toContainText('Position');
+    const from = await gap(page, 0, 0);
+    const to = await gap(page, 0, 20);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    for (const label of ['Bases', 'Start', 'End', 'Length', 'GC', 'Melting temp']) {
+      await expect(footer).toContainText(label);
+    }
+    await expect(footer).toContainText('1,078');
+  });
+
+  test('annotation bars line up with the bases they cover', async ({ page }) => {
+    // The AmpR promoter runs 1-60, so its bar ends exactly where base 60 ends.
+    const bar = page.getByRole('button', { name: 'AmpR promoter' }).first();
+    const bases = page.locator('[data-line] [data-bases]').first();
+    const barBox = (await bar.boundingBox())!;
+    const baseBox = (await bases.boundingBox())!;
+    const perLine = Number(await bases.getAttribute('data-bases'));
+    const charWidth = baseBox.width / perLine;
+    expect(Math.abs(barBox.x - baseBox.x)).toBeLessThan(1);
+    expect(Math.abs(barBox.width - 60 * charWidth)).toBeLessThan(1.5);
+  });
+
+  test('a coding annotation can open as a protein file of its own', async ({ page }) => {
+    const from = await gap(page, 0, 0);
+    const to = await gap(page, 0, 30);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await page.mouse.click(from.x + 20, from.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Create annotation' }).click();
+    await page.getByLabel('Name').fill('TestCDS');
+    await page.getByLabel('Type').selectOption('CDS');
+    await page.getByLabel(/Also open the translation/).check();
+    await page.getByRole('button', { name: 'Save annotation' }).click();
+    await expect(page.getByText(/TestCDS protein: 10 residues/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'TestCDS protein' }).first()).toBeVisible();
+  });
+
+  test('the translation is drawn as coloured residues over its codons', async ({ page }) => {
+    const residues = page.locator('[title^="M at AmpR"], [title$="at AmpR"]');
+    await expect(residues.first()).toBeVisible();
+    const colors = await residues.evaluateAll((nodes) =>
+      [...new Set(nodes.slice(0, 20).map((n) => getComputedStyle(n).backgroundColor))]);
+    expect(colors.length).toBeGreaterThan(3);
   });
 });

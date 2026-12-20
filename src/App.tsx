@@ -17,7 +17,7 @@ import { EnzymesTable, FeaturesTable, HistoryList, PrimersTable, SelectionBar } 
 import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
-  AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
+  AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EditBasesDialog, EnzymeSetDialog,
   AssemblyDialog, CodonDialog, CompareDialog, CrisprDialog, GelDialog, OrfDialog,
   RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
@@ -67,6 +67,10 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   /** Which way the primer being created points. */
   const [primerStrand, setPrimerStrand] = useState<Strand>(1);
+  /** A change to the bases waiting to be confirmed, as Benchling asks. */
+  const [pendingEdit, setPendingEdit] = useState<
+    { mode: 'insert' | 'replace' | 'delete'; start: number; end: number; initial: string } | null
+  >(null);
   const createPrimer = useCallback((strand: Strand) => {
     setPrimerStrand(strand);
     setDialog('primer');
@@ -108,6 +112,38 @@ export default function App() {
     store.say(`Exported ${filename}.`);
   }, [store]);
 
+  /**
+   * Bases are never changed straight from a keystroke: what is being put in is
+   * shown first and confirmed with Enter, the way Benchling does it. A single
+   * base removed at the cursor goes through without a box, since it is one
+   * keystroke to undo.
+   */
+  const askBeforeTyping = useCallback((bases: string) => {
+    const state = useStore.getState();
+    const target = state.active();
+    if (!target) return;
+    const selection = state.selection;
+    const start = selection ? selection.start : Math.min(state.cursor ?? target.seq.length, target.seq.length);
+    setPendingEdit({
+      mode: selection ? 'replace' : 'insert',
+      start,
+      end: selection ? selection.end : start,
+      initial: bases,
+    });
+  }, []);
+
+  const askBeforeDeleting = useCallback((direction: 'backward' | 'forward') => {
+    const state = useStore.getState();
+    const target = state.active();
+    if (!target) return;
+    const selection = state.selection;
+    if (selection) {
+      setPendingEdit({ mode: 'delete', start: selection.start, end: selection.end, initial: '' });
+      return;
+    }
+    state.deleteAtCursor(direction);
+  }, []);
+
   const menus: Menu[] = useMemo(
     () =>
       buildMenus({
@@ -130,7 +166,7 @@ export default function App() {
           importSequences: () => setDialog('import'),
           insertBases: () => setDialog('insert'),
           replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
-          deleteSelection: store.deleteSelection,
+          deleteSelection: () => askBeforeDeleting('backward'),
           copyAs: (form) => copy(selectedText === '' ? '' : asForm(selectedText, form), SEQUENCE_FORM_LABELS[form].toLowerCase()),
           newNotebookEntry: () => store.createNote('Untitled entry'),
           translateToProtein: () => setDialog('translate'),
@@ -171,7 +207,7 @@ export default function App() {
           chooseEnzymeSet: () => setDialog('enzymes'),
         },
       }),
-    [doc, item, store, selectedText, copy, download, createPrimer],
+    [doc, item, store, selectedText, copy, download, createPrimer, askBeforeDeleting],
   );
 
   // Menu shortcuts, so the keyboard reaches everything the menus do.
@@ -372,6 +408,8 @@ export default function App() {
                   item={item}
                   onCreateAnnotation={() => setDialog('feature')}
                   onCreatePrimer={createPrimer}
+                  onType={askBeforeTyping}
+                  onDelete={askBeforeDeleting}
                 />
               ) : (
                 <StartScreen onNew={() => setDialog('new')} />
@@ -392,11 +430,8 @@ export default function App() {
           </div>
 
           <footer className="flex items-center gap-3 border-t border-current/10 px-4 py-1 text-[11px]">
-            {store.statusMessage ? (
-              <span className="text-teal">{store.statusMessage}</span>
-            ) : doc ? (
-              <SelectionBar doc={doc} selection={store.selection} />
-            ) : null}
+            {doc && <SelectionBar doc={doc} selection={store.selection} cursor={store.cursor} />}
+            {store.statusMessage && <span className="text-teal">{store.statusMessage}</span>}
             <span className="ml-auto opacity-40" title="The number on the download this copy came from">
               {BUILD_LABEL}
             </span>
@@ -424,8 +459,27 @@ export default function App() {
         <AddFeatureDialog
           selection={store.selection}
           onClose={() => setDialog(null)}
-          onAdd={(name, type, strand) =>
-            store.addFeature({ name, type, strand, start: store.selection!.start, end: store.selection!.end })}
+          onAdd={(name, type, strand, alsoTranslate) => {
+            const { start, end } = store.selection!;
+            store.addFeature({ name, type, strand, start, end });
+            if (!alsoTranslate) return;
+            // Benchling opens a translation as a file of its own, linked back
+            // to the sequence it was read from; so does this.
+            const bases = subsequence(doc, start, end);
+            const made = store.createProtein({
+              name: `${name} protein`,
+              seq: translate(strand === 1 ? bases : reverseComplement(bases)),
+              translatedFrom: { documentId: doc.id, documentName: doc.name, start, end, strand },
+              history: [{
+                id: newId('step'),
+                kind: 'translated',
+                description: `Translated from ${name} in ${doc.name}.`,
+                at: new Date().toISOString(),
+                parents: [doc.id],
+              }],
+            });
+            store.say(`${made.name}: ${made.seq.length} residues, kept as its own file.`);
+          }}
         />
       )}
       {dialog === 'primer' && doc && store.selection && (
@@ -608,6 +662,27 @@ export default function App() {
           }}
         />
       )}
+      {pendingEdit && doc && (
+        <EditBasesDialog
+          mode={pendingEdit.mode}
+          doc={doc}
+          start={pendingEdit.start}
+          end={pendingEdit.end}
+          initial={pendingEdit.initial}
+          onClose={() => {
+            setPendingEdit(null);
+            // Hand the keyboard back to the bases, so the next key edits again.
+            requestAnimationFrame(() => {
+              const editor = document.querySelector('textarea[data-seq-editor]') as HTMLTextAreaElement | null;
+              editor?.focus({ preventScroll: true });
+            });
+          }}
+          onApply={(start, end, bases) => {
+            if (bases === '') store.replaceBases(start, end, '');
+            else store.replaceBases(start, end, bases);
+          }}
+        />
+      )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog
           current={store.enzymeSet}
@@ -634,10 +709,12 @@ export default function App() {
   );
 }
 
-function Body({ item, onCreateAnnotation, onCreatePrimer }: {
+function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
   item: Item;
   onCreateAnnotation: () => void;
   onCreatePrimer: (strand: Strand) => void;
+  onType: (bases: string) => void;
+  onDelete: (direction: 'backward' | 'forward') => void;
 }) {
   const store = useStore();
   const cutSites = store.cutSites();
@@ -688,8 +765,8 @@ function Body({ item, onCreateAnnotation, onCreatePrimer }: {
           showFrames={store.showFrames}
           cursor={store.cursor}
           onPlaceCursor={store.placeCursor}
-          onType={store.typeBases}
-          onDelete={store.deleteAtCursor}
+          onType={onType}
+          onDelete={onDelete}
           onCreateAnnotation={onCreateAnnotation}
           onCreatePrimer={onCreatePrimer}
           onMessage={store.say}
