@@ -13,13 +13,13 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  AssemblyDialog, CrisprDialog, GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
+  AssemblyDialog, CodonDialog, CrisprDialog, GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
-  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | 'crispr' | 'gibson' | 'goldenGate' | null;
+  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -107,6 +107,7 @@ export default function App() {
           designGuides: () => setDialog('crispr'),
           gibsonAssembly: () => setDialog('gibson'),
           goldenGateAssembly: () => setDialog('goldenGate'),
+          optimizeCodons: () => setDialog('codon'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -306,6 +307,18 @@ export default function App() {
         <AssemblyDialog
           documents={store.documents}
           mode={dialog === 'gibson' ? 'gibson' : 'goldenGate'}
+          onClose={() => setDialog(null)}
+          onOpen={(product) => {
+            store.openDocument(product);
+            store.say(`Opened ${product.name}, ${formatBases(product.seq.length)} bp.`);
+          }}
+        />
+      )}
+      {dialog === 'codon' && doc && (
+        <CodonDialog
+          doc={doc}
+          documents={store.documents}
+          selection={store.selection ?? undefined}
           onClose={() => setDialog(null)}
           onOpen={(product) => {
             store.openDocument(product);

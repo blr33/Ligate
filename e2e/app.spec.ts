@@ -256,3 +256,28 @@ test('says what is wrong with a Golden Gate assembly', async ({ page }) => {
   await dialog.getByRole('checkbox').first().check();
   await expect(dialog.getByText(/at least two fragments|no BsaI site/)).toBeVisible();
 });
+
+test('optimises codons against usage measured from the open sequences', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Optimise Codons…' }).click();
+  const dialog = page.locator('div[role="dialog"]');
+  await expect(dialog.getByRole('row', { name: /Adaptation index/ })).toBeVisible();
+  await expect(dialog.getByText(/The protein is unchanged/)).toBeVisible();
+
+  // An enzyme that does not exist is named as such.
+  await dialog.getByLabel(/Enzyme sites to keep out/).fill('EcoRI, NotAnEnzyme');
+  await expect(dialog.getByText(/Not an enzyme Ligate knows: NotAnEnzyme/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open the optimised sequence' }).click();
+  await expect(page.getByText(/Opened .*optimised/)).toBeVisible();
+});
+
+test('says when there is no codon usage to measure', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Optimise Codons…' }).click();
+  const dialog = page.locator('div[role="dialog"]');
+  await dialog.getByLabel('Host codon usage').selectOption('pasted');
+  await expect(dialog.getByText('No codons were found in that table.')).toBeVisible();
+  await dialog.locator('textarea').fill('GCU 90\nGCC 10\nAUG 20');
+  await expect(dialog.getByText(/Measured against pasted table/)).toBeVisible();
+});

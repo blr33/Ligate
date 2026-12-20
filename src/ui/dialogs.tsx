@@ -4,6 +4,7 @@ import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from
 import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
 import { restrictionClone } from '../core/cloning';
 import { assemblyPrimers, planGibson, planGoldenGate, TYPE_IIS } from '../core/assembly';
+import { optimizeCoding, parseCodonTable, usageFromSequences } from '../core/codon';
 import { findGuides, findOffTargets, NUCLEASES, type Nuclease } from '../core/crispr';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
@@ -11,7 +12,7 @@ import {
   type AlignColumn, alignRead, coverageOf, describeAlignment, parseRead,
   type ReadAlignment, type SangerRead,
 } from '../core/sanger';
-import { subsequence } from '../core/sequence';
+import { newId, reverseComplement, subsequence } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
@@ -1402,6 +1403,215 @@ export function AssemblyDialog({ documents, mode: initialMode, onOpen, onClose }
               {`The product is ${formatBases(golden.product.seq.length)} bp and ${golden.circular ? 'circular' : 'linear'}.`}
             </p>
           )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Codon optimisation
+ * ------------------------------------------------------------------ */
+
+export function CodonDialog({ doc, documents, selection, onOpen, onClose }: {
+  doc: DnaSequence;
+  documents: DnaSequence[];
+  selection?: Selection;
+  onOpen: (doc: DnaSequence) => void;
+  onClose: () => void;
+}) {
+  const codingFeatures = doc.features.filter((f) => f.type === 'CDS');
+  const [regionId, setRegionId] = useState<string>(() =>
+    selection ? 'selection' : (codingFeatures[0]?.id ?? 'whole'));
+  const [referenceKind, setReferenceKind] = useState<'measured' | 'pasted'>('measured');
+  const [referenceIds, setReferenceIds] = useState<string[]>(() => documents.map((d) => d.id));
+  const [table, setTable] = useState('');
+  const [avoidNames, setAvoidNames] = useState('');
+
+  const region = useMemo(() => {
+    if (regionId === 'selection' && selection) {
+      return { label: `the selection, ${selection.start + 1}\u2013${selection.end}`, seq: subsequence(doc, selection.start, selection.end) };
+    }
+    const feature = codingFeatures.find((f) => f.id === regionId);
+    if (feature) {
+      const slice = subsequence(doc, feature.start, feature.end);
+      return { label: feature.name, seq: feature.strand === 1 ? slice : reverseComplement(slice) };
+    }
+    return { label: `the whole of ${doc.name}`, seq: doc.seq };
+  }, [doc, regionId, selection?.start, selection?.end]);
+
+  const references = documents.filter((d) => referenceIds.includes(d.id));
+  const usage = useMemo(
+    () => (referenceKind === 'pasted' ? parseCodonTable(table) : usageFromSequences(references)),
+    [referenceKind, table, referenceIds.join(','), documents],
+  );
+
+  const { avoid, unknown } = useMemo(() => {
+    const names = avoidNames.split(/[,\s]+/).map((n) => n.trim()).filter((n) => n !== '');
+    const found: Enzyme[] = [];
+    const missing: string[] = [];
+    for (const name of names) {
+      const enzyme = enzymeByName(name);
+      if (enzyme) found.push(enzyme);
+      else missing.push(name);
+    }
+    return { avoid: found, unknown: missing };
+  }, [avoidNames]);
+
+  const result = useMemo(
+    () => optimizeCoding(region.seq, { usage, avoid }),
+    [region.seq, usage, avoidNames],
+  );
+
+  const open = () => {
+    onOpen({
+      id: newId('seq'),
+      name: `${region.label === doc.name ? doc.name : region.label} optimised`,
+      seq: result.seq,
+      topology: 'linear',
+      features: [],
+      primers: [],
+      history: [
+        {
+          id: newId('step'),
+          kind: 'codon-optimisation',
+          description:
+            `Codon optimised against ${usage.source}: ${result.changed} of ${Math.floor(region.seq.length / 3)} codons rewritten, ` +
+            `adaptation index ${result.caiBefore.toFixed(2)} to ${result.caiAfter.toFixed(2)}.`,
+          at: new Date().toISOString(),
+          parents: [doc.id],
+        },
+      ],
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="Codon optimisation"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} disabled={usage.totalCodons === 0} onClick={open}>
+            Open the optimised sequence
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-end gap-4">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Rewrite</span>
+          <select className={inputClass} value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+            {selection && <option value="selection">{`The selection, ${selection.start + 1}\u2013${selection.end}`}</option>}
+            {codingFeatures.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            <option value="whole">{`The whole of ${doc.name}`}</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Host codon usage</span>
+          <select className={inputClass} value={referenceKind} onChange={(e) => setReferenceKind(e.target.value as 'measured' | 'pasted')}>
+            <option value="measured">Measured from sequences I have open</option>
+            <option value="pasted">From a table I paste in</option>
+          </select>
+        </label>
+      </div>
+
+      <p className="mb-3 opacity-65">
+        No codon usage table ships with Ligate. Published tables are counts over somebody&rsquo;s own set of
+        genes, and a table invented from memory would be worse than none, so the numbers come from
+        sequences you have open or from a table you paste in.
+      </p>
+
+      {referenceKind === 'measured' ? (
+        <ul className="mb-3">
+          {documents.map((d) => (
+            <li key={d.id} className="py-0.5">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={referenceIds.includes(d.id)}
+                  onChange={() => setReferenceIds((previous) =>
+                    previous.includes(d.id) ? previous.filter((p) => p !== d.id) : [...previous, d.id])}
+                />
+                <span>{d.name}</span>
+                <span className="opacity-65">
+                  {`${d.features.filter((f) => f.type === 'CDS').length} coding region${d.features.filter((f) => f.type === 'CDS').length === 1 ? '' : 's'}`}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <label className="mb-3 block">
+          <span className="mb-1 block opacity-65">
+            One codon and one number per line, in any of the usual forms: a fraction, a count, or
+            occurrences per thousand. U is read as T.
+          </span>
+          <textarea
+            className={`${inputClass} h-24 font-mono`}
+            value={table}
+            placeholder={'UUU 22.4\nUUC 16.6\nGCU 12.3'}
+            onChange={(e) => setTable(e.target.value)}
+          />
+        </label>
+      )}
+
+      <label className="mb-3 block">
+        <span className="mb-1 block opacity-65">Enzyme sites to keep out, by name, separated by commas</span>
+        <input className={inputClass} value={avoidNames} placeholder="EcoRI, BsaI" onChange={(e) => setAvoidNames(e.target.value)} />
+      </label>
+      {unknown.length > 0 && <p className="mb-3 text-amber">{`Not an enzyme Ligate knows: ${unknown.join(', ')}.`}</p>}
+
+      {usage.totalCodons === 0 ? (
+        <p className="text-amber">
+          {referenceKind === 'pasted'
+            ? 'No codons were found in that table.'
+            : 'Those sequences have no coding regions to measure. Tick another, or paste a table.'}
+        </p>
+      ) : (
+        <>
+          <table className="mb-3 w-full border-collapse text-left">
+            <thead className="opacity-65">
+              <tr>
+                <th className="py-1 pr-3 font-medium" />
+                <th className="py-1 pr-3 font-medium">Before</th>
+                <th className="py-1 font-medium">After</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-t border-current/10">
+                <td className="py-1 pr-3">Adaptation index</td>
+                <td className="py-1 pr-3 tabular-nums">{result.caiBefore.toFixed(2)}</td>
+                <td className="py-1 tabular-nums">{result.caiAfter.toFixed(2)}</td>
+              </tr>
+              <tr className="border-t border-current/10">
+                <td className="py-1 pr-3">GC content</td>
+                <td className="py-1 pr-3 tabular-nums">{`${(result.gcBefore * 100).toFixed(0)}%`}</td>
+                <td className="py-1 tabular-nums">{`${(result.gcAfter * 100).toFixed(0)}%`}</td>
+              </tr>
+              <tr className="border-t border-current/10">
+                <td className="py-1 pr-3">Codons rewritten</td>
+                <td className="py-1 pr-3 tabular-nums">&mdash;</td>
+                <td className="py-1 tabular-nums">{`${result.changed} of ${Math.floor(region.seq.length / 3)}`}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <p className="mb-2 opacity-65">
+            {`Measured against ${usage.source}, ${formatBases(usage.totalCodons)} codons. The protein is unchanged.`}
+          </p>
+
+          {result.warnings.length > 0 && (
+            <ul className="mb-2 text-amber">
+              {result.warnings.map((w) => <li key={w} className="py-0.5">{w}</li>)}
+            </ul>
+          )}
+
+          <pre className="max-h-32 overflow-auto rounded bg-current/5 p-2 font-mono text-[11px] break-all whitespace-pre-wrap">
+            {result.seq}
+          </pre>
         </>
       )}
     </Modal>
