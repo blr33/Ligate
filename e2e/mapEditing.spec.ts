@@ -173,14 +173,17 @@ test('book opens scoped repositories with distinct CSV files',async({page})=>{
 test('search exposes scope and separates files, features and short base matches',async({page})=>{
   await page.getByRole('button',{name:'Search',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Search'});
-  await panel.getByLabel('Search in').selectOption('current');
+  await panel.getByRole('button',{name:'Search in All files'}).click();
+  await panel.getByRole('button',{name:/^Current file/}).click();
   const input=panel.getByLabel('Search everything');
   await input.fill('lac');
   await panel.getByText('Files',{exact:true}).click();
   await expect(panel.getByText(/Nothing matches/)).toBeVisible();
   await panel.getByText('Features',{exact:true}).click();
   await expect(panel.getByText(/lac promoter, promoter/)).toBeVisible();
-  await panel.getByLabel('Search in').selectOption({index:2});
+  await panel.getByRole('button',{name:'Search in pDemo'}).click();
+  await panel.getByRole('button',{name:'Example project',exact:true}).click();
+  await expect(input).toHaveValue('lac');
   await panel.getByText('Bases',{exact:true}).click();
   await input.fill('GAATTC');
   await expect(panel.getByText(/forward strand, bases/).first()).toBeVisible();
@@ -222,4 +225,28 @@ test('linear overview and base view keep arrow-key focus at both edges',async({p
   await page.keyboard.press('ArrowRight');
   await expect(map.locator('[data-map-caret="504"]')).toBeInViewport();
   await expect(map).toBeFocused();
+});
+
+test('search tree narrows to a single file and keeps the query',async({page})=>{
+  await page.keyboard.press('Control+Shift+n');
+  await page.getByLabel('Entry title').fill('Workspace note');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'Search'});
+  const scope=panel.getByRole('button',{name:/^Search in /});
+  await expect(scope).toContainText('2 files');
+  await panel.getByLabel('Search everything').fill('Workspace note');
+  await scope.click();
+  const tree=panel.getByRole('group',{name:'Search locations'});
+  await tree.getByLabel('Collapse Example project').click();
+  await expect(tree.getByText('pDemo',{exact:true})).toBeHidden();
+  await tree.getByLabel('Expand Example project').click();
+  await tree.getByRole('button',{name:'pDemo',exact:true}).click();
+  await expect(scope).toContainText('1 file');
+  await expect(panel.getByText(/Nothing matches/)).toBeVisible();
+  await scope.click();
+  await page.keyboard.press('Escape');
+  await expect(scope).toHaveAttribute('aria-expanded','false');
+  await scope.click();
+  await tree.getByRole('button',{name:'All files'}).click();
+  await expect(panel.getByRole('heading',{name:/Workspace note/})).toBeVisible();
 });

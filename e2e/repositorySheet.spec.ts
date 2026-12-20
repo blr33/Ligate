@@ -66,7 +66,7 @@ test('dark mode changes actual colors, persists and respects search defaults',as
   await settings.getByLabel('Close settings').click();
   await page.keyboard.press('Alt+f');
   await expect(page.getByRole('button',{name:'Files',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page.getByLabel('Search in',{exact:true})).toHaveValue('current');
+  await expect(page.getByRole('button',{name:'Search in pDemo'})).toContainText('Current file');
 });
 
 test('bulk upload accepts two clipboard columns without a header',async({page,context})=>{
