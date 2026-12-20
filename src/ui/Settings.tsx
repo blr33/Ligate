@@ -42,6 +42,15 @@ export function Settings({children}:{children:ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null);
   const [section,setSection]=useState('General');
   const [error,setError]=useState(false);
+  useEffect(()=>{
+    function open(e:Event){
+      if(document.querySelector('[role="dialog"],dialog[open]'))return;
+      setSection((e as CustomEvent<string>).detail);
+      dialog.current?.showModal();
+    }
+    window.addEventListener('ligate-settings',open);
+    return ()=>window.removeEventListener('ligate-settings',open);
+  },[]);
   const prefs=usePreferences();
   const state=useStore();
   useEffect(()=>{
