@@ -9,6 +9,8 @@ import CommandPalette from './ui/CommandPalette';
 import MenuBar from './ui/MenuBar';
 import PlasmidMap from './ui/PlasmidMap';
 import FileTree from './ui/FileTree';
+import Provenance from './ui/Provenance';
+import SearchPanel from './ui/SearchPanel';
 import LinearMap from './ui/LinearMap';
 import SequenceView from './ui/SequenceView';
 import { EnzymesTable, FeaturesTable, HistoryList, PrimersTable, SelectionBar } from './ui/Tables';
@@ -25,7 +27,9 @@ import {
   ProteinView, TranslateDialog,
 } from './ui/items';
 import { asForm, SEQUENCE_FORM_LABELS } from './core/edit';
-import { oligosToCsv } from './core/oligos';
+import { oligosToCsv, oligosToPrimers, parseOligoTable } from './core/oligos';
+import { alignReadsToTemplate } from './core/msa';
+import { isAb1, parseRead, type SangerRead } from './core/sanger';
 import { ImportOligosDialog, PrimerLibrary, PrimerWizard } from './ui/primers';
 import { formatBases } from './ui/geometry';
 
@@ -60,6 +64,7 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [filter, setFilter] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Open the example plasmid on first run so every view has something to show.
@@ -105,12 +110,16 @@ export default function App() {
         isCircular: doc?.topology === 'circular',
         view: store.view,
         panel: store.panel,
+        canUndo: store.canUndo(),
+        canRedo: store.canRedo(),
         showEnzymes: store.showEnzymes,
         onlyUniqueCutters: store.onlyUniqueCutters,
         showFrames: store.showFrames,
         theme: store.theme,
         actions: {
           newItem: () => setDialog('new'),
+          undo: store.undo,
+          redo: store.redo,
           duplicateItem: store.duplicateActive,
           importSequences: () => setDialog('import'),
           insertBases: () => setDialog('insert'),
@@ -197,9 +206,39 @@ export default function App() {
         const files = [...e.dataTransfer.files];
         if (files.length === 0) return;
         e.preventDefault();
+
+        // Sequencing reads dropped on an open sequence are aligned against it
+        // there and then: no dialog, and no choosing a template.
+        const reads: SangerRead[] = [];
+        const rest: File[] = [];
+        for (const file of files) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (isAb1(bytes) || /\.ab1$|\.abi$/i.test(file.name)) {
+            reads.push(parseRead(bytes, file.name.replace(/\.(ab1|abi)$/i, '')));
+          } else {
+            rest.push(file);
+          }
+        }
+
+        if (reads.length > 0) {
+          if (doc) {
+            const alignment = alignReadsToTemplate(doc, reads, {
+              name: `${doc.name}: ${reads.length === 1 ? reads[0]!.name : `${reads.length} reads`}`,
+              runAt: new Date().toISOString().slice(0, 10),
+            });
+            store.addAlignment(alignment);
+            const placed = alignment.rows.length - 1;
+            store.say(alignment.problems.length > 0 && placed === 0
+              ? `None of those reads match ${doc.name}.`
+              : `Aligned ${placed} read${placed === 1 ? '' : 's'} to ${doc.name}.`);
+          } else {
+            store.say('Open the sequence the reads came from first, then drop them on it.');
+          }
+        }
+
         let opened = 0;
-        for (const file of files) opened += store.openFromText(file.name, await file.text());
-        store.say(`Opened ${opened} sequence${opened === 1 ? '' : 's'} from ${files.length} file${files.length === 1 ? '' : 's'}.`);
+        for (const file of rest) opened += store.openFromText(file.name, await file.text());
+        if (opened > 0) store.say(`Opened ${opened} sequence${opened === 1 ? '' : 's'}.`);
       }}
     >
       <header className="flex items-center gap-2 bg-navy py-1 text-white">
@@ -212,10 +251,25 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Rail
           onNew={() => setDialog('new')}
-          onSearch={() => store.setPaletteOpen(true)}
+          onSearch={() => setSearchOpen((open) => !open)}
+          searchOpen={searchOpen}
           onProjects={() => setSidebarOpen((open) => !open)}
           projectsOpen={sidebarOpen}
         />
+
+        {searchOpen && (
+          <SearchPanel
+            items={store.items()}
+            onClose={() => setSearchOpen(false)}
+            onOpen={(itemId, selection) => {
+              store.setActive(itemId);
+              if (selection) {
+                store.setView('sequence');
+                store.select(selection);
+              }
+            }}
+          />
+        )}
 
         {sidebarOpen && (
           <aside className="flex w-64 shrink-0 flex-col border-r border-current/10">
@@ -294,6 +348,15 @@ export default function App() {
             </div>
           )}
 
+          {item && (
+            <Provenance
+              doc={item}
+              items={store.items()}
+              onOpen={store.setActive}
+              onShowPrimers={() => store.panel === 'primers' || store.setPanel('primers')}
+            />
+          )}
+
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
               {item ? (
@@ -307,7 +370,6 @@ export default function App() {
               <SidePanel
                 doc={doc}
                 onDesignPrimers={() => setDialog('wizard')}
-                onImportPrimers={() => setDialog('oligos')}
                 onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
               />
             )}
@@ -671,9 +733,10 @@ function StartScreen({ onNew }: { onNew: () => void }) {
 const toolbarButton = 'rounded border border-current/15 px-2 py-1 hover:bg-current/10';
 
 /** The narrow rail: projects, search, and making something new. */
-function Rail({ onNew, onSearch, onProjects, projectsOpen }: {
+function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
   onNew: () => void;
   onSearch: () => void;
+  searchOpen: boolean;
   onProjects: () => void;
   projectsOpen: boolean;
 }) {
@@ -689,7 +752,13 @@ function Rail({ onNew, onSearch, onProjects, projectsOpen }: {
       >
         {'\u{1F4C1}'}
       </button>
-      <button className={button} title="Search" aria-label="Search" onClick={onSearch}>
+      <button
+        className={`${button} ${searchOpen ? 'bg-white/15' : ''}`}
+        title="Search"
+        aria-label="Search"
+        aria-pressed={searchOpen}
+        onClick={onSearch}
+      >
         {'\u{1F50D}'}
       </button>
       <button className={button} title="Create new" aria-label="Create new" onClick={onNew}>
@@ -700,10 +769,9 @@ function Rail({ onNew, onSearch, onProjects, projectsOpen }: {
 }
 
 /** The tables that used to be views of their own, beside the sequence. */
-function SidePanel({ doc, onDesignPrimers, onImportPrimers, onExportPrimers }: {
+function SidePanel({ doc, onDesignPrimers, onExportPrimers }: {
   doc: DnaSequence;
   onDesignPrimers: () => void;
-  onImportPrimers: () => void;
   onExportPrimers: () => void;
 }) {
   const store = useStore();
@@ -738,12 +806,17 @@ function SidePanel({ doc, onDesignPrimers, onImportPrimers, onExportPrimers }: {
               <PrimerLibrary
                 doc={doc}
                 oligos={store.oligos}
-                onAddToDocument={(primer) => {
-                  store.addPrimer({ name: primer.name, sequence: primer.sequence, ...(primer.notes ? { notes: primer.notes } : {}) });
-                  store.say(`Added ${primer.name} to ${doc.name}.`);
-                }}
+                onUse={store.usePrimerHere}
+                onChange={store.updateOligo}
                 onRemove={store.removeOligo}
-                onImport={onImportPrimers}
+                onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence }])}
+                onImportText={(text) => {
+                  const table = parseOligoTable(text);
+                  store.addOligos(oligosToPrimers(table.rows));
+                  store.say(table.rows.length === 0
+                    ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
+                    : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
+                }}
                 onExport={onExportPrimers}
                 onSelect={store.select}
               />

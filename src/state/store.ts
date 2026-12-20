@@ -103,8 +103,17 @@ interface AppState {
   toggleTheme: () => void;
   setPaletteOpen: (open: boolean) => void;
   say: (message: string | null) => void;
+  /** One undo history over sequences, annotations, primers, folders and alignments. */
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
   addOligos: (primers: Primer[]) => void;
   removeOligo: (id: string) => void;
+  /** Change a repository primer, and every sequence that uses it with it. */
+  updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string }) => void;
+  /** Put a repository primer on the sequence now open, as the same object. */
+  usePrimerHere: (oligoId: string) => void;
   createFolder: (name: string, parentId?: string | null) => Folder;
   renameFolder: (id: string, name: string) => void;
   removeFolder: (id: string) => void;
@@ -129,7 +138,97 @@ function inheritFolder(state: { activeId: string | null; folderOf: Record<string
   return where === undefined ? state.folderOf : { ...state.folderOf, [id]: where };
 }
 
-export const useStore = create<AppState>((set, get) => ({
+/**
+ * The parts of the state that an undo puts back. Everything else, such as
+ * which view is open or what is selected, is where you are rather than what
+ * you have, so it is left alone.
+ */
+const TRACKED = ['documents', 'proteins', 'notes', 'folders', 'folderOf', 'oligos', 'alignments'] as const;
+type Tracked = Pick<AppState, (typeof TRACKED)[number]>;
+
+function trackedOf(state: AppState): Tracked {
+  return {
+    documents: state.documents,
+    proteins: state.proteins,
+    notes: state.notes,
+    folders: state.folders,
+    folderOf: state.folderOf,
+    oligos: state.oligos,
+    alignments: state.alignments,
+  };
+}
+
+/** Which tracked parts a change touched. Every change makes new objects. */
+function changedKeys(before: Tracked, after: Tracked): string[] {
+  return TRACKED.filter((key) => before[key] !== after[key]);
+}
+
+const MAX_UNDO = 60;
+/** Changes of the same kind this close together are one step to undo. */
+const COALESCE_MS = 900;
+
+export const useStore = create<AppState>((rawSet, get) => {
+  let past: Array<{ state: Tracked; keys: string }> = [];
+  let future: Tracked[] = [];
+  let lastPushAt = 0;
+  let restoring = false;
+  /** Set by an action whose changes should collapse into one step. */
+  let run: string | null = null;
+
+  /**
+   * Every change to the tracked state is recorded, so one undo stack covers
+   * sequences, annotations, primers, folders and alignments alike. Runs of
+   * the same kind of change, such as typing in a notebook entry, collapse
+   * into one step rather than one step per keystroke.
+   */
+  const set: typeof rawSet = ((partial: unknown, replace?: unknown) => {
+    if (restoring) return (rawSet as (p: unknown, r?: unknown) => void)(partial, replace);
+    const before = trackedOf(get());
+    (rawSet as (p: unknown, r?: unknown) => void)(partial, replace);
+    const after = trackedOf(get());
+    const keys = changedKeys(before, after);
+    if (keys.length === 0) return;
+
+    const now = Date.now();
+    const signature = run ?? keys.join(',');
+    run = null;
+    const previous = past[past.length - 1];
+    // Only a run of edits of the same kind collapses; creating something and
+    // then editing it stay two steps.
+    const sameRun = previous !== undefined
+      && previous.keys === signature
+      && signature.startsWith('edit:')
+      && now - lastPushAt < COALESCE_MS;
+    if (!sameRun) {
+      past = [...past, { state: before, keys: signature }].slice(-MAX_UNDO);
+    }
+    lastPushAt = now;
+    future = [];
+  }) as typeof rawSet;
+
+  const undo = () => {
+    const previous = past[past.length - 1];
+    if (previous === undefined) return false;
+    past = past.slice(0, -1);
+    future = [trackedOf(get()), ...future];
+    restoring = true;
+    rawSet(previous.state as Partial<AppState>);
+    restoring = false;
+    return true;
+  };
+
+  const redo = () => {
+    const next = future[0];
+    if (next === undefined) return false;
+    future = future.slice(1);
+    past = [...past, { state: trackedOf(get()), keys: 'redo' }];
+    restoring = true;
+    rawSet(next as Partial<AppState>);
+    restoring = false;
+    return true;
+  };
+
+  return ({
   documents: [],
   proteins: [],
   notes: [],
@@ -256,13 +355,17 @@ export const useStore = create<AppState>((set, get) => ({
     return entry;
   },
 
-  updateProtein: (id, change) =>
-    set((s) => ({ proteins: s.proteins.map((p) => (p.id === id ? change(p) : p)) })),
+  updateProtein: (id, change) => {
+    run = `edit:${id}`;
+    set((s) => ({ proteins: s.proteins.map((p) => (p.id === id ? change(p) : p)) }));
+  },
 
-  updateNote: (id, change) =>
+  updateNote: (id, change) => {
+    run = `edit:${id}`;
     set((s) => ({
       notes: s.notes.map((n) => (n.id === id ? { ...change(n), updatedAt: new Date().toISOString() } : n)),
-    })),
+    }));
+  },
 
   closeItem: (id) => {
     const state = get();
@@ -308,8 +411,10 @@ export const useStore = create<AppState>((set, get) => ({
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
   select: (selection) => set({ selection }),
 
-  update: (id, change) =>
-    set((s) => ({ documents: s.documents.map((d) => (d.id === id ? change(d) : d)) })),
+  update: (id, change) => {
+    run = `edit:${id}`;
+    set((s) => ({ documents: s.documents.map((d) => (d.id === id ? change(d) : d)) }));
+  },
 
   addFeature: (feature) => {
     const doc = get().active();
@@ -343,15 +448,58 @@ export const useStore = create<AppState>((set, get) => ({
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   say: (message) => set({ statusMessage: message }),
 
+  undo: () => {
+    if (!undo()) {
+      get().say('Nothing to undo.');
+      return;
+    }
+    set({ selection: null, statusMessage: 'Undone.' });
+  },
+
+  redo: () => {
+    if (!redo()) {
+      get().say('Nothing to redo.');
+      return;
+    }
+    set({ selection: null, statusMessage: 'Redone.' });
+  },
+
+  canUndo: () => past.length > 0,
+  canRedo: () => future.length > 0,
+
   addOligos: (primers) =>
     set((s) => {
       // The same oligo ordered twice is one oligo, so match on the bases.
       const have = new Set(s.oligos.map((o) => o.sequence));
-      const fresh = primers.filter((p) => !have.has(p.sequence));
+      const now = new Date().toISOString();
+      const fresh = primers
+        .filter((p) => !have.has(p.sequence))
+        .map((p) => ({ ...p, oligoId: p.id, addedAt: p.addedAt ?? now }));
       return { oligos: [...s.oligos, ...fresh] };
     }),
 
   removeOligo: (id) => set((s) => ({ oligos: s.oligos.filter((o) => o.id !== id) })),
+
+  updateOligo: (id, changes) =>
+    set((s) => ({
+      oligos: s.oligos.map((o) => (o.id === id ? { ...o, ...changes } : o)),
+      documents: s.documents.map((d) => {
+        if (!d.primers.some((p) => p.oligoId === id)) return d;
+        return { ...d, primers: d.primers.map((p) => (p.oligoId === id ? { ...p, ...changes } : p)) };
+      }),
+    })),
+
+  usePrimerHere: (oligoId) => {
+    const doc = get().active();
+    const oligo = get().oligos.find((o) => o.id === oligoId);
+    if (!doc || !oligo) return;
+    if (doc.primers.some((p) => p.oligoId === oligoId)) return;
+    get().update(doc.id, (d) => ({
+      ...d,
+      primers: [...d.primers, { ...oligo, id: newId('primer'), oligoId }],
+    }));
+    get().say(`${oligo.name} is on ${doc.name}.`);
+  },
 
   createFolder: (name, parentId = null) => {
     const folder: Folder = { id: newId('folder'), name, parentId };
@@ -473,4 +621,5 @@ export const useStore = create<AppState>((set, get) => ({
     get().update(doc.id, (d) => setTopology(d, next));
     get().say(`${doc.name} is now ${next}.`);
   },
-}));
+});
+});

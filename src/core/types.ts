@@ -22,6 +22,14 @@ export interface Primer {
   name: string;
   sequence: string;
   notes?: string;
+  /**
+   * The repository oligo this primer is. A primer on a sequence that carries
+   * one is the same object as the repository entry, so editing the entry
+   * changes it here too, rather than leaving a stale copy behind.
+   */
+  oligoId?: string;
+  /** When it was added to the repository. */
+  addedAt?: string;
 }
 
 /** One recorded step in how a construct was made. */
