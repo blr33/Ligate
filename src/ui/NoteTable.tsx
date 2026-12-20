@@ -23,9 +23,14 @@ export function NoteTable({block,onChange}:{block:Table; onChange:(next:Table)=>
     if(!extend) setAnchor(cell);
     setEnd(cell);
   }
-  function commit(data:string[][]) {
+  function commit(data:string[][], align=block.align) {
     warn('');
-    onChange({...block,header:data[0]!,rows:data.slice(1)});
+    onChange({...block,align,header:data[0]!,rows:data.slice(1)});
+  }
+  function alignRange(direction:'left'|'center'|'right') {
+    const align = rows.map((row,r)=>row.map((_,c)=>
+      r>=top && r<=bottom && c>=left && c<=right ? direction : block.align?.[r]?.[c] ?? 'left'));
+    commit(rows,align);
   }
   function paste(data:string[][]) {
     const h=Math.max(rows.length,top+data.length);
@@ -71,19 +76,19 @@ export function NoteTable({block,onChange}:{block:Table; onChange:(next:Table)=>
             {block.header.map((_,c)=><th key={c} className="group/col py-1 font-normal">
               {column(c)}
               {width>1 && <button className="float-right px-2 opacity-0 group-hover/col:opacity-100 focus:opacity-100"
-                aria-label={'Remove column '+(c+1)} onClick={()=>{select({r:0,c:0});commit(rows.map(row=>row.filter((_,i)=>i!==c)));}}>×</button>}
+                aria-label={'Remove column '+(c+1)} onClick={()=>{select({r:0,c:0});commit(rows.map(row=>row.filter((_,i)=>i!==c)),block.align?.map(row=>row.filter((_,i)=>i!==c)));}}>×</button>}
             </th>)}
           </tr></thead>
           <tbody>{rows.map((row,r)=><tr key={r}>
             <th className="group/row bg-current/5 font-normal">{r+1}
               {r>0 && block.rows.length>1 && <button aria-label={'Remove row '+r}
                 className="ml-1 opacity-0 group-hover/row:opacity-100 focus:opacity-100"
-                onClick={()=>{select({r:0,c:0});commit(rows.filter((_,i)=>i!==r));}}>×</button>}
+                onClick={()=>{select({r:0,c:0});commit(rows.filter((_,i)=>i!==r),block.align?.filter((_,i)=>i!==r));}}>×</button>}
             </th>
             {row.map((value,c)=>{
               const selected=r>=top && r<=bottom && c>=left && c<=right;
               return <td key={c} className={'border border-current/10 p-0 '+(selected?'bg-teal/20':r===0?'bg-current/5':'')}>
-                <input data-address={address({r,c})} className="w-full bg-transparent px-2 py-1 outline-none focus:ring-1 focus:ring-teal focus:ring-inset"
+                <input style={{textAlign:block.align?.[r]?.[c]}} data-address={address({r,c})} className="w-full bg-transparent px-2 py-1 outline-none focus:ring-1 focus:ring-teal focus:ring-inset"
                   aria-label={r===0?'Column '+(c+1)+' heading':'Row '+r+', '+block.header[c]} value={value}
                   onChange={e=>{select({r,c});commit(rows.map((line,i)=>i===r?line.map((v,j)=>j===c?e.target.value:v):line));}}
                   onFocus={()=>select({r,c})}
@@ -119,6 +124,10 @@ export function NoteTable({block,onChange}:{block:Table; onChange:(next:Table)=>
       <div className="flex flex-wrap gap-3 px-2 py-1 text-[11px]">
         <button onClick={()=>commit([...rows,block.header.map(()=>'')])}>Add row</button>
         <button onClick={()=>commit(rows.map(row=>[...row,'']))}>Add column</button>
+        <select className="bg-transparent" aria-label="Align cells" value="" onChange={e=>alignRange(e.target.value as 'left'|'center'|'right')}>
+          <option value="" disabled>Align</option>
+          <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+        </select>
         {bottom>top && <button onClick={()=>paste(range.map(()=>range[0]!))}>Fill down</button>}
         {right>left && <button onClick={()=>paste(range.map(row=>row.map(()=>row[0]!)))}>Fill right</button>}
         {warning && <span role="alert">{warning}</span>}

@@ -31,7 +31,7 @@ function renderBlock(b: NoteBlock, grid: boolean) {
       (/^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(b.src) ? '<img src="' + b.src + '">' : '') + '</figure>';
     case 'table': {
       const row = (cells: string[], i: number) => '<tr>' + (grid ? '<th>' + i + '</th>' : '') +
-        cells.map(c => '<td>' + escapeText(c) + '</td>').join('') + '</tr>';
+        cells.map((c,j) => '<td style="text-align:' + (b.align?.[i-1]?.[j] ?? 'left') + '">' + escapeText(c) + '</td>').join('') + '</tr>';
       return '<table class="grid"><caption>' + escapeText(b.caption) + '</caption><thead>' +
         (grid ? '<tr><th></th>' + b.header.map((_,i) => '<th>' + column(i) + '</th>').join('') + '</tr>' : '') +
         row(b.header,1) + '</thead><tbody>' + b.rows.map((r,i) => row(r,i+2)).join('') + '</tbody></table>';

@@ -7,7 +7,7 @@ const labels = {
   mapAnnotations: 'Map annotations', mapPrimers: 'Map primers', mapLabels: 'Feature labels',
 };
 export type Track = keyof typeof labels;
-export type Tracks = Record<Track, boolean>;
+export type Tracks = Record<Track, boolean> & { hiddenTranslations?: ReadonlySet<string> };
 export const defaultTracks: Tracks = {
   annotations: true, primers: true, complement: true, axis: true,
   translations: true, indices: true, mapAnnotations: true, mapPrimers: true, mapLabels: true,

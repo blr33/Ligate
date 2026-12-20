@@ -18,7 +18,8 @@ function valid(b: NoteBlock) {
     case 'image': return typeof b.caption === 'string' && typeof b.src === 'string' &&
       /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(b.src);
     case 'table': return typeof b.caption === 'string' && strings(b.header) && b.header.length &&
-      Array.isArray(b.rows) && b.rows.every(r=>strings(r) && r.length === b.header.length);
+      Array.isArray(b.rows) && b.rows.every(r=>strings(r) && r.length === b.header.length) &&
+      (b.align === undefined || (Array.isArray(b.align) && b.align.every(r=>strings(r) && r.every(v=>['left','center','right'].includes(v)))));
     default: return false;
   }
 }

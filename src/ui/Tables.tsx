@@ -82,6 +82,7 @@ export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Com
 export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }: Common & { hidden:Set<string>; toggleHidden:(id:string)=>void; onRemove: (id: string) => void }) {
   const [query,setQuery] = useState('');
   const [translations,setTranslations] = useState(false);
+  const visibilityKey = (id:string) => (translations?'translation/':'')+doc.id+'/'+id;
   const [filter,setFilter] = useState('');
   const types = [...new Set(doc.features.map(f=>f.type))].sort();
   const active = types.includes(filter) ? filter : '';
@@ -126,16 +127,17 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
                 {formatBases(f.start+1)}–{formatBases(f.end)} {f.strand===1?'→':'←'}
               </td>
               <td className={td} aria-label="Visibility">
-                <input aria-label={'Show '+f.name} type="checkbox" checked={!hidden.has(doc.id+'/'+f.id)}
-                  onClick={e=>e.stopPropagation()} onChange={()=>toggleHidden(doc.id+'/'+f.id)}/>
+                <input aria-label={'Show '+f.name} type="checkbox" disabled={translations && hidden.has(doc.id+'/'+f.id)}
+                  checked={!hidden.has(visibilityKey(f.id)) && !hidden.has(doc.id+'/'+f.id)}
+                  onClick={e=>e.stopPropagation()} onChange={()=>toggleHidden(visibilityKey(f.id))}/>
               </td>
               <td className={td}>
-                <button
+                {!translations && <button
                   className="opacity-50 hover:text-coral hover:opacity-100"
                   onClick={(e) => { e.stopPropagation(); onRemove(f.id); }}
                 >
                   Delete
-                </button>
+                </button>}
               </td>
             </tr>
           ))}

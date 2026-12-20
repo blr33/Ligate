@@ -115,3 +115,7 @@ Open **Export files** in the right sidebar to download GenBank, FASTA or a CSV o
 ### Notebook tables
 
 Drag or Shift-click to extend a range. Copy and paste rectangular ranges, or use **Fill down** and **Fill right** to repeat the first row or column. **Full screen** expands a table. The disclosure arrow collapses it without removing it from printouts. Print preview supports Letter, A4 and Legal paper in either orientation.
+
+The **Translations** filter in Annotations lets you hide individual translations while keeping their annotation bars. Switch back to annotations to hide the feature in both views. Visibility changes leave the saved record intact.
+
+Use **Duplicate** to name a copy and choose its destination. Use the zoom buttons on a plasmid map and click the percentage to fit the whole map. The notebook's **Align** control applies to the selected cells and carries over to saved notes and print.

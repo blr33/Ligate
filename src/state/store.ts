@@ -141,7 +141,7 @@ interface AppState {
   /** Backspace (backward) or Delete (forward): the selection, or one base beside the cursor. */
   deleteAtCursor: (direction: 'backward' | 'forward') => void;
   deleteSelection: () => void;
-  duplicateActive: () => void;
+  duplicateActive: (name?: string, folder?: string | null) => void;
   reverseComplementActive: () => void;
   setOriginHere: () => void;
   toggleTopology: () => void;
@@ -699,15 +699,16 @@ export const useStore = create<AppState>((rawSet, get) => {
     get().say(`Deleted ${removed} bases.`);
   },
 
-  duplicateActive: () => {
+  duplicateActive: (name, folder) => {
     const doc = get().active();
     if (!doc) return;
-    const copy = duplicate(doc, `${doc.name} copy`);
+    const copy = duplicate(doc, name?.trim() || `${doc.name} copy`);
+    const destination = folder === undefined ? get().folderOf[doc.id] : folder;
     set((s) => ({
       documents: [...s.documents, copy],
       activeId: copy.id,
       selection: null, cursor: null,
-      folderOf: s.folderOf[doc.id] === undefined ? s.folderOf : { ...s.folderOf, [copy.id]: s.folderOf[doc.id] as string },
+      folderOf: destination ? { ...s.folderOf, [copy.id]: destination } : s.folderOf,
     }));
     get().say(`Copied ${doc.name}.`);
   },

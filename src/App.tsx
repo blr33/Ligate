@@ -1,7 +1,7 @@
 import { AttachDialog } from './ui/PrimerReview';
 import Visibility, { defaultTracks, type Tracks, type Track } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
-import { DialogNavigation } from './ui/Modal';
+import Modal, { DialogNavigation, buttonClass, inputClass, primaryButtonClass } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
@@ -39,7 +39,7 @@ import { ImportOligosDialog, PrimerLibrary, PrimerWizard } from './ui/primers';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
-  | 'attach' | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
+  | 'duplicate' | 'attach' | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
   | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | 'new' | 'translate' | 'insert'
   | 'replace' | 'import' | 'wizard' | 'oligos' | null;
 
@@ -71,6 +71,7 @@ export default function App() {
   const [hidden,setHidden] = useState<Set<string>>(new Set());
   const displayed = useMemo(()=>doc && hidden.size ? {...doc,features:doc.features.filter(f=>!hidden.has(doc.id+'/'+f.id))} : item,[doc,item,hidden]);
   const [tracks, setTracks] = useState(defaultTracks);
+  const viewTracks = useMemo(()=>({...tracks,hiddenTranslations:hidden}),[tracks,hidden]);
   const [linearSplit, setLinearSplit] = useState(false);
   const toggleTrack = (key: Track) => setTracks(prev => ({ ...prev, [key]: !prev[key] }));
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -211,7 +212,7 @@ export default function App() {
           newItem: () => setDialog('new'),
           undo: store.undo,
           redo: store.redo,
-          duplicateItem: store.duplicateActive,
+          duplicateItem: () => setDialog('duplicate'),
           importSequences: () => setDialog('import'),
           insertBases: () => setDialog('insert'),
           replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
@@ -437,7 +438,7 @@ export default function App() {
 
               <div className="ml-auto flex items-center gap-1.5">
                 <button className={toolbarButton} onClick={() => setDialog('new')}>Create</button>
-                <button className={toolbarButton} onClick={() => store.duplicateActive()}>Duplicate</button>
+                <button className={toolbarButton} onClick={() => setDialog('duplicate')}>Duplicate</button>
                 <button className={toolbarButton} onClick={() => store.setPaletteOpen(true)} aria-label="Search commands">
                   Search
                 </button>
@@ -459,7 +460,7 @@ export default function App() {
               {item ? (
                 <Body
                   item={displayed ?? item}
-                  tracks={tracks}
+                  tracks={viewTracks}
                   linearSplit={linearSplit}
                   toggleIndices={() => toggleTrack('indices')}
                   openTranslation={() => setDialog('translate')}
@@ -549,6 +550,7 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'duplicate' && doc && <CopyDialog key={doc.id} doc={doc} close={()=>setDialog(null)}/>}
       {dialog === 'attach' && doc && <AttachDialog doc={doc} documents={store.documents} notes={store.notes} saved={store.oligos}
         close={()=>setDialog(null)} attach={rows=>{
           store.attachPrimers(rows);
@@ -971,6 +973,41 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
  * with the panel itself opening to its left. Each panel carries its own
  * Create button at the top, where Benchling puts it.
  */
+function CopyDialog({doc,close}:{doc:DnaSequence;close:()=>void}) {
+  const store=useStore();
+  const [name,setName]=useState(doc.name+' copy');
+  const [folder,setFolder]=useState(store.folderOf[doc.id] ?? '');
+  const paths=new Map(store.folders.map(f=>[f.id,f]));
+  function path(id:string):string {
+    const parts:string[]=[];
+    const seen=new Set<string>();
+    let dir=paths.get(id);
+    while(dir && !seen.has(dir.id)) {
+      seen.add(dir.id);
+      parts.unshift(dir.name);
+      dir=paths.get(dir.parentId ?? '');
+    }
+    return parts.join(' / ');
+  }
+  return <Modal title="Copy sequence to folder" onClose={close} footer={<>
+    <button className={buttonClass} onClick={close}>Cancel</button>
+    <button className={primaryButtonClass} type="submit" form="copy-record" disabled={!name.trim()}>Create copy</button>
+  </>}>
+    <form id="copy-record" className="grid gap-3" onSubmit={e=>{
+      e.preventDefault();
+      if(!name.trim())return;
+      store.duplicateActive(name,folder||null);
+      close();
+    }}>
+      <label>Copy name<input className={inputClass} autoFocus value={name} onChange={e=>setName(e.target.value)}/></label>
+      <label>Destination<select className={inputClass} value={folder} onChange={e=>setFolder(e.target.value)}>
+        <option value="">Project root</option>
+        {store.folders.map(f=><option key={f.id} value={f.id}>{path(f.id)}</option>)}
+      </select></label>
+    </form>
+  </Modal>;
+}
+
 function ExportPanel({doc,download}: {doc:DnaSequence; download:(text:string,name:string)=>void}) {
   const [format,setFormat] = useState('gb');
   const [colors,setColors] = useState(true);

@@ -61,6 +61,24 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
 
   // Measure the labels as drawn, including the outward-facing text anchors.
   const [padding, setPadding] = useState(100);
+  const [zoom,setZoom] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
+  const center = useRef({x:0.5,y:0.5});
+  function resize(next:number) {
+    const el=viewport.current;
+    if(!el) return;
+    center.current = {
+      x:(el.scrollLeft+el.clientWidth/2)/el.scrollWidth,
+      y:(el.scrollTop+el.clientHeight/2)/el.scrollHeight,
+    };
+    setZoom(Math.min(4,Math.max(1,next)));
+  }
+  useLayoutEffect(()=>{
+    const el=viewport.current;
+    if(!el) return;
+    el.scrollLeft=el.scrollWidth*center.current.x-el.clientWidth/2;
+    el.scrollTop=el.scrollHeight*center.current.y-el.clientHeight/2;
+  },[zoom]);
   const svg = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
     if (!svg.current) return;
@@ -83,7 +101,15 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
   }
 
   return (
+    <div className="relative h-full min-h-0 min-w-0">
+      <div className="absolute top-2 left-2 z-10 flex items-center rounded border border-current/15 bg-white text-xs shadow-sm dark:bg-navy">
+        <button aria-label="Zoom out" disabled={zoom<=1} className="px-2 py-1 disabled:opacity-30" onClick={()=>resize(zoom-.25)}>−</button>
+        <button aria-label="Fit map" title="Fit map" onClick={()=>resize(1)}>{zoom===1?'Fit':Math.round(zoom*100)+'%'}</button>
+        <button aria-label="Zoom in" disabled={zoom>=4} className="px-2 py-1 disabled:opacity-30" onClick={()=>resize(zoom+.25)}>+</button>
+      </div>
+      <div ref={viewport} className="h-full overflow-auto">
     <svg {...drag}
+      style={{width:zoom*100+'%',height:zoom*100+'%',maxWidth:'none'}}
       ref={svg} viewBox={`${-padding} 0 ${SIZE + 2*padding} ${SIZE}`}
       className="h-full w-full touch-none select-none"
       role="img"
@@ -201,6 +227,8 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
         {circular ? 'circular' : 'linear'}
       </text>
     </svg>
+      </div>
+    </div>
   );
 }
 

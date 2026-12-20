@@ -525,7 +525,8 @@ const LineContent = memo(function LineContent({
   onSelect: (selection: Selection | null, event?: React.MouseEvent, translation?: Selection) => void;
 }) {
   const chunk = doc.seq.slice(start, start + width);
-  const translations = tracks.translations && !showFrames ? translationRows(doc, start, width) : [];
+  const translations = tracks.translations && !showFrames ? translationRows(doc, start, width)
+    .filter(row=>!tracks.hiddenTranslations?.has('translation/'+doc.id+'/'+row.featureId)) : [];
 
   // Bases run as plain text, broken only where an enzyme cuts, so a long
   // sequence stays quick to draw.

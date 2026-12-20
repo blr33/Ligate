@@ -62,6 +62,11 @@ test('translation visibility is local and exports retain hidden annotations',asy
   await page.getByLabel('Find annotation').fill('AmpR');
   await page.getByLabel('Show AmpR',{exact:true}).uncheck();
   await expect(page.getByRole('button',{name:/^AmpR, M1/})).toHaveCount(0);
+  const bar=page.locator('[data-line]').getByRole('button',{name:'AmpR',exact:true}).first();
+  await expect(bar).toBeVisible();
+  await page.getByRole('button',{name:'Translations',exact:true}).click();
+  await page.getByLabel('Show AmpR',{exact:true}).uncheck();
+  await expect(bar).toBeHidden();
   await page.getByRole('button',{name:'Export files'}).click();
   const ready=page.waitForEvent('download');
   await page.getByText('Download pDemo.gb').click();
@@ -99,4 +104,38 @@ test('drag range, fill and print landscape',async ({page})=>{
   await page.getByLabel('Paper').selectOption('A4');
   await page.getByLabel('Landscape').check();
   await expect.poll(()=>page.frameLocator('iframe').locator('style').textContent()).toContain('A4 landscape');
+});
+
+test('copy a record, zoom its map, select a label and fit again',async ({page})=>{
+  await page.getByRole('button',{name:'Duplicate',exact:true}).click();
+  await page.getByLabel('Copy name').fill('Map test');
+  await page.getByLabel('Destination').selectOption('');
+  await page.getByRole('button',{name:'Create copy'}).click();
+  await page.getByRole('button',{name:'Plasmid',exact:true}).click();
+  const map=page.getByRole('img',{name:'Circular map of Map test'});
+  const original=await map.boundingBox();
+  await page.getByLabel('Zoom in',{exact:true}).click();
+  await expect.poll(async()=>(await map.boundingBox())!.width).toBeGreaterThan(original!.width);
+  await map.getByText('AmpR',{exact:true}).click();
+  await expect(page.locator('footer')).toContainText('Start');
+  await page.getByLabel('Fit map').click();
+  await expect.poll(async()=>(await map.boundingBox())!.width).toBe(original!.width);
+});
+
+test('cell alignment survives save, reopen and print',async ({page})=>{
+  await page.keyboard.press('Control+Shift+n');
+  await page.getByText('Add table',{exact:true}).click();
+  const cell=page.getByLabel('Row 1, Sample');
+  await cell.fill('Centered');
+  await page.getByLabel('Row 2, Reading').click({modifiers:['Shift']});
+  await page.getByLabel('Align cells').selectOption('center');
+  await expect(page.getByLabel('Row 2, Reading')).toHaveCSS('text-align','center');
+  const ready=page.waitForEvent('download');
+  await page.getByText('Save note',{exact:true}).click();
+  const path=await (await ready).path();
+  await page.reload();
+  await page.locator('input[type=file]').first().setInputFiles({name:'Test.ligatenote',mimeType:'application/json',buffer:readFileSync(path)});
+  await expect(cell).toHaveCSS('text-align','center');
+  await page.getByText('Print note',{exact:true}).click();
+  await expect(page.frameLocator('iframe').getByText('Centered')).toHaveCSS('text-align','center');
 });
