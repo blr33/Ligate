@@ -23,13 +23,14 @@ import Modal, { buttonClass, inputClass, primaryButtonClass } from './Modal';
 /** Annotation types that code for protein, and so can be translated. */
 export const CODING_ANNOTATION_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
 
-export function AddFeatureDialog({ selection, onAdd, onClose }: {
+export function AddFeatureDialog({ selection, onAdd, onClose, initialType='misc_feature' }: {
+  initialType?: string;
   selection: Selection;
   onAdd: (name: string, type: string, strand: Strand, alsoTranslate: boolean) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
-  const [type, setType] = useState('misc_feature');
+  const [type, setType] = useState(initialType);
   const [strand, setStrand] = useState<Strand>(selection.strand);
   const [alsoTranslate, setAlsoTranslate] = useState(false);
   const coding = CODING_ANNOTATION_TYPES.has(type);
@@ -98,7 +99,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
   selection: Selection;
   /** A reverse primer is the reverse complement of the selected bases. */
   strand?: Strand;
-  onAdd: (name: string, sequence: string, keep: boolean) => void;
+  onAdd: (name: string, sequence: string, keep: boolean, overhang: number) => void;
   onClose: () => void;
 }) {
   const bases = subsequence(doc, selection.start, selection.end);
@@ -108,10 +109,12 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
   const [name, setName] = useState('');
   const [sequence, setSequence] = useState(region);
   const clean = normalizeSeq(sequence);
+  const [tail,setTail]=useState(0);
+  const overhang=Math.min(clean.length,tail);
   const duplicate = doc.primers.some(p=>p.sequence===clean);
   function save() {
     if (!name.trim() || !clean || duplicate) return;
-    onAdd(name.trim(),clean,keep);
+    onAdd(name.trim(),clean,keep,overhang);
     onClose();
   }
 
@@ -139,7 +142,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
       <label className="block">
         <span className="mb-1 block opacity-65">Sequence</span>
         <textarea
-          className={`${inputClass} seq-mono h-24`}
+          className={`${inputClass} seq-mono h-14`}
           value={sequence}
           onChange={(e) => setSequence(e.target.value.toUpperCase())}
         />
@@ -153,6 +156,11 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
         <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/> Save to repository</label>
       </div>
       {duplicate && <p role="status">Already attached to this sequence.</p>}
+      <div className="mt-3 flex items-center gap-3 text-xs">
+        <label className="shrink-0">Overhang <input type="number" min={0} max={clean.length} className="w-14 rounded border border-current/15 px-1 py-1"
+          value={overhang} onChange={e=>setTail(Math.max(0,Math.min(clean.length,Math.floor(Number(e.target.value)))))}/></label>
+        <div className="seq-mono break-all">5′ <span className="opacity-45">{clean.slice(0,overhang).toLowerCase()}</span><span className="bg-sky-300/40">{clean.slice(overhang).toLowerCase()}</span> 3′</div>
+      </div>
       <DraftPreview doc={doc} sequence={clean}/>
     </Modal>
   );

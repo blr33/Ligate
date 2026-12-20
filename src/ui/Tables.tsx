@@ -199,7 +199,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
             const hits = bindings.filter((b) => b.primerId === p.id);
             const first = hits[0];
             return (
-              <tr key={p.id} className="hover:bg-current/5">
+              <tr key={p.id} data-attached-primer={p.id} className="hover:bg-current/5">
                 <td className={td}>
                   {first ? (
                     <button id={`primer-row-${p.id}`} className="cursor-pointer whitespace-nowrap text-left hover:underline focus:bg-teal/20"
@@ -232,7 +232,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
                 </td>
                 <td className={td}>
                   <button className="opacity-50 hover:text-coral hover:opacity-100" onClick={() => onRemove(p.id)}>
-                    Delete
+                    Detach
                   </button>
                 </td>
               </tr>

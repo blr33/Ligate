@@ -35,7 +35,7 @@ export function gcContent(seq: string): number {
   let total = 0;
   for (const ch of seq) {
     if (ch === 'G' || ch === 'C') gc++;
-    if (ch === 'A' || ch === 'T' || ch === 'G' || ch === 'C') total++;
+    if (ch === 'A' || ch === 'T' || ch === 'U' || ch === 'G' || ch === 'C') total++;
   }
   return total === 0 ? 0 : gc / total;
 }
@@ -105,6 +105,7 @@ export const CODON_TABLE: Record<string, string> = {
 };
 
 export function translate(seq: string): string {
+  if (seq.includes('U')) seq=seq.replaceAll('U','T');
   let out = '';
   for (let i = 0; i + 3 <= seq.length; i += 3) {
     out += CODON_TABLE[seq.slice(i, i + 3)] ?? 'X';

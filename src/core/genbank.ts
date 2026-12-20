@@ -173,7 +173,7 @@ export function toGenBank(s: DnaSequence): string {
     .replace(/ /g, '-').toUpperCase();
   const lines: string[] = [];
   lines.push(
-    `LOCUS       ${s.name.padEnd(16)}${String(n).padStart(7)} bp ds-DNA     ${s.topology.padEnd(8)} SYN ${today}`,
+    `LOCUS       ${s.name.padEnd(16)}${String(n).padStart(7)} bp ${s.molecule==='rna'?'ss-RNA':'ds-DNA'}     ${s.topology.padEnd(8)} SYN ${today}`,
   );
   lines.push(`DEFINITION  ${s.description ?? s.name}`);
   lines.push('FEATURES             Location/Qualifiers');

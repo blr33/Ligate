@@ -20,7 +20,7 @@ function moveEdge(at: number, start: number, end: number, length: number): numbe
 
 /** Replace the bases in [start, end) with `insert`, moving the features. */
 export function replaceRange(doc: DnaSequence, start: number, end: number, insert: string): DnaSequence {
-  const bases = normalizeSeq(insert);
+  const bases = doc.molecule==='rna' ? normalizeSeq(insert).replaceAll('T','U') : normalizeSeq(insert);
   const from = Math.max(0, Math.min(start, doc.seq.length));
   const to = Math.max(from, Math.min(end, doc.seq.length));
   const seq = doc.seq.slice(0, from) + bases + doc.seq.slice(to);

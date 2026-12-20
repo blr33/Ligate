@@ -18,6 +18,8 @@ export interface Feature {
 }
 
 export interface Primer {
+  /** Number of leading letters to show outside the paired outline. */
+  overhang?: number;
   id: string;
   name: string;
   sequence: string;
@@ -46,7 +48,7 @@ export interface HistoryStep {
  * can be done to it. `topology` still says whether the molecule is closed;
  * an oligo is a short single strand, so it is always linear.
  */
-export type MoleculeType = 'plasmid' | 'linear' | 'oligo';
+export type MoleculeType = 'plasmid' | 'linear' | 'oligo' | 'rna' | 'part';
 
 export interface DnaSequence {
   id: string;
@@ -125,6 +127,8 @@ export const MOLECULE_LABELS: Record<MoleculeType, string> = {
   plasmid: 'Plasmid',
   linear: 'Linear DNA',
   oligo: 'Oligo',
+  rna: 'RNA',
+  part: 'Part',
 };
 
 export const FEATURE_TYPE_COLORS: Record<string, string> = {

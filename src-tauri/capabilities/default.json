@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions the main window needs. Files are opened and saved through the web file input and a download, so the app needs no file system permission; add one with an explicit scope if that changes.",
+  "description": "Core window permissions. Project file operations are restricted to directories chosen in the native picker.",
   "windows": [
     "main"
   ],

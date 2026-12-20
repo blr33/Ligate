@@ -70,7 +70,7 @@ describe('undo', () => {
     }
     useStore.getState().undo();
     const after = useStore.getState().notes.find((n) => n.id === note.id);
-    const block = after?.blocks[0];
+    const block = after?.blocks.find(b=>b.kind==='text');
     expect(block && block.kind === 'text' ? block.text : 'gone').toBe('');
   });
 

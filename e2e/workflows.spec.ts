@@ -9,6 +9,7 @@ test.beforeEach(async ({page})=>{
 test('paste a notebook range and attach selected sheet rows once',async ({page,context})=>{
   await context.grantPermissions(['clipboard-read','clipboard-write']);
   await page.keyboard.press('Control+Shift+n');
+  await page.getByRole('button',{name:'Insert',exact:true}).click();
   await page.getByText('Add table',{exact:true}).click();
   await page.getByText('Full screen',{exact:true}).click();
   await page.evaluate(()=>navigator.clipboard.writeText('Name\tSequence\nExample\tTTTACACTTTATGCTTCCGGCTCG\nOther\tGTAAAACGACGGCCAGT'));
@@ -91,6 +92,7 @@ test('create from selection, switch strand, save and return to the same selectio
 
 test('drag range, fill and print landscape',async ({page})=>{
   await page.keyboard.press('Control+Shift+n');
+  await page.getByRole('button',{name:'Insert',exact:true}).click();
   await page.getByText('Add table',{exact:true}).click();
   const first=page.getByLabel('Row 1, Sample');
   await first.fill('value');
@@ -100,6 +102,7 @@ test('drag range, fill and print landscape',async ({page})=>{
   await page.mouse.up();
   await page.getByText('Fill down',{exact:true}).click();
   await expect(page.getByLabel('Row 2, Sample')).toHaveValue('value');
+  await page.getByLabel('Note actions').click();
   await page.getByText('Print note',{exact:true}).click();
   await page.getByLabel('Paper').selectOption('A4');
   await page.getByLabel('Landscape').check();
@@ -107,7 +110,8 @@ test('drag range, fill and print landscape',async ({page})=>{
 });
 
 test('copy a record, zoom its map, select a label and fit again',async ({page})=>{
-  await page.getByRole('button',{name:'Duplicate',exact:true}).click();
+  await page.locator('[data-record-tab]').first().click({button:'right'});
+  await page.getByRole('menuitem',{name:'Copy to…'}).click();
   await page.getByLabel('Copy name').fill('Map test');
   await page.getByLabel('Destination').selectOption('');
   await page.getByRole('button',{name:'Create copy'}).click();
@@ -124,6 +128,7 @@ test('copy a record, zoom its map, select a label and fit again',async ({page})=
 
 test('cell alignment survives save, reopen and print',async ({page})=>{
   await page.keyboard.press('Control+Shift+n');
+  await page.getByRole('button',{name:'Insert',exact:true}).click();
   await page.getByText('Add table',{exact:true}).click();
   const cell=page.getByLabel('Row 1, Sample');
   await cell.fill('Centered');
@@ -131,11 +136,13 @@ test('cell alignment survives save, reopen and print',async ({page})=>{
   await page.getByLabel('Align cells').selectOption('center');
   await expect(page.getByLabel('Row 2, Reading')).toHaveCSS('text-align','center');
   const ready=page.waitForEvent('download');
+  await page.getByLabel('Note actions').click();
   await page.getByText('Save note',{exact:true}).click();
   const path=await (await ready).path();
   await page.reload();
   await page.locator('input[type=file]').first().setInputFiles({name:'Test.ligatenote',mimeType:'application/json',buffer:readFileSync(path)});
   await expect(cell).toHaveCSS('text-align','center');
+  await page.getByLabel('Note actions').click();
   await page.getByText('Print note',{exact:true}).click();
   await expect(page.frameLocator('iframe').getByText('Centered')).toHaveCSS('text-align','center');
 });

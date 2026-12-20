@@ -42,7 +42,7 @@
 | | |
 | :--- | :--- |
 | **Maps and sequence** | Circular and linear maps drawn to scale. A full-width sequence view with both strands, each coding feature translated, and all six reading frames on demand. |
-| **Annotation** | Automatic detection of common parts (promoters, resistance genes, origins, tags). An open reading frame (ORF) finder. Features and primers as named bars and arrows on the bases. |
+| **Annotation** | Automatic detection of common parts (promoters, resistance genes, origins, tags). An open reading frame (ORF) finder. Feature bars and directional primer outlines aligned with the bases. |
 | **Restriction enzymes** | 612 commercially available enzymes from REBASE, with a unique-cutter filter and searchable enzyme sets. Restriction cloning end to end. |
 | **Primers** | A primer design wizard with melting temperature, binding sites, 5' tails and mismatches drawn on the sequence. One primer library shared by every file; paste primers straight from a spreadsheet. |
 | **Assembly** | Gibson and Golden Gate planning, with plain explanations when an assembly will not work. |
@@ -83,9 +83,17 @@ Ligate is an independent project. It is not affiliated with, endorsed by, or der
 
 MIT. See [LICENSE](LICENSE).
 
+### Project storage
+
+Choose **Set project folder** at the top right and pick a dedicated empty directory. Ligate creates real subfolders, one editable `.ligate` file per sequence or protein, one `.ligatenote` per notebook entry, and a `Ligate.project.json` index containing the project structure, primer repository and alignments. Select the same folder to reopen it later. Browser folder access requires desktop Chrome or Edge and user permission. The desktop app uses a native picker.
+
+Changes autosave after a half second of inactivity. Wait for **Saved** before quitting. **Saved locally** means a recovery copy exists only in this browser profile, subject to its storage limits. It is restored when you open the same app again. Local recovery can contain sensitive data. Choose a project folder for durable storage.
+
+Use the sidebar to rename folders and drag records between them. Rename and move files through Ligate so the index stays consistent. If a file has changed externally, save your workspace to a fresh empty directory to preserve both versions. Closing a tab leaves its record in the sidebar. Right-click a tab for **Duplicate** or **Copy to…**.
+
 ### Notebook files and printing
 
-Choose **Save note** (Ctrl/Cmd+S) to download an editable `.ligatenote` file. Use File → Open to restore it. Save before closing the tab or quitting. Notes are held in memory until you save. Images are embedded. Links refer to open record IDs and do not include the sequence files.
+Choose **Save note** (Ctrl/Cmd+S) to download an editable `.ligatenote` file. Use File → Open to restore it. Use **Insert** for text, tables, images, dates and sequence links. Images are embedded. Links refer to open record IDs and do not include the sequence files.
 
 **Print note** opens a preview with title, date and time, page numbers, table coordinates, images and linked record options. **Print selection** uses highlighted text within one block or the checked blocks in document order. Highlighted text takes priority. Choose **Save HTML** in the preview to make a standalone copy, or use **Print** for the system printer or PDF dialog. Pagination depends on the print engine.
 
@@ -101,6 +109,8 @@ Use **Split** to see the map and sequence together. Ctrl/Cmd+K accepts a one-bas
 Shift-click another residue in the same translation or reading frame to select a range of whole codons. The first residue stays fixed until a new selection starts. Right-click a translated residue to toggle numbering, copy the full region as amino acids or coding-strand bases, or open the Translate dialog for the whole feature. Ordinary Copy acts on the current selection.
 
 The **Visibility** menu controls sequence tracks, map labels and annotations. In Split view, choose a linear or circular map. Cut site visibility applies across both panes. Display settings last for the current session.
+
+The **Create** dropdown contains annotation, primer, translation and new record commands. Right-click a selection for Copy and Copy special. Right-click a primer in the editor, linear map or Primers panel to detach it from the active record. Repository entries are retained. Primer letters outside the outlined runs indicate unpaired ends or differences. Underlined orange letters indicate mismatches. The Overhang field sets the unpaired display length without changing the alignment search.
 
 Click a primer name in the Primers panel to select its first binding site. For multiple sites, choose a position in **Binds**. Right-click an arrow and choose **Show primer** to focus its entry. Shift-click a second primer, annotation or map label to select both regions and the bases between them. Further Shift-clicks keep the first region fixed.
 
@@ -118,4 +128,4 @@ Drag or Shift-click to extend a range. Copy and paste rectangular ranges, or use
 
 The **Translations** filter in Annotations lets you hide individual translations while keeping their annotation bars. Switch back to annotations to hide the feature in both views. Visibility changes leave the saved record intact.
 
-Use **Duplicate** to name a copy and choose its destination. Use the zoom buttons on a plasmid map and click the percentage to fit the whole map. The notebook's **Align** control applies to the selected cells and carries over to saved notes and print.
+Use **Copy to…** to name a copy and choose its destination. Use the zoom buttons on a plasmid map and click the percentage to fit the whole map. The notebook's **Align** control applies to the selected cells and carries over to saved notes and print.

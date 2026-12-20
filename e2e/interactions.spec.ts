@@ -170,7 +170,7 @@ test('primer name, arrow and feature bars share one anchored selection', async (
   await name.click(shift);
   await expect(editor).toHaveValue(/^.{808}$/);
   await panel.click();
-  const arrow = page.locator('svg [data-annotation] text').filter({hasText:'MCS forward'}).first();
+  const arrow = page.locator('svg [data-primer-id]').filter({hasText:'MCS forward'}).first();
   await arrow.click();
   await expect(editor).toHaveValue(/^.{21}$/);
   await bar('AmpR').click();

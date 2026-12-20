@@ -148,7 +148,7 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
           const to = Math.max(from + 3, x(binding.end));
           const primer = doc.primers.find((p) => p.id === binding.primerId);
           return (
-            <g key={i} className="cursor-pointer"
+            <g key={i} data-attached-primer={binding.primerId} className="cursor-pointer"
                onClick={e => onSelect({ start: binding.start, end: binding.end, strand: binding.strand }, e.shiftKey)}>
               <title>{`${primer?.name ?? 'primer'} binds ${binding.start + 1}–${binding.end}`}</title>
               <path d={arrow(from, to, y, 7, binding.strand)} fill="#2F6FD0" opacity={0.9} />

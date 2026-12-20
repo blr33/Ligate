@@ -1,0 +1,164 @@
+import type { Item } from '../core/types';
+import type { Tracked } from '../state/store';
+import { readNote } from './noteFile';
+
+export interface Disk {
+  name:string;
+  read:(path:string)=>Promise<string|null>;
+  mkdir:(path:string)=>Promise<void>;
+  write:(path:string,text:string,expected:string|null)=>Promise<void>;
+  remove:(path:string,expected:string)=>Promise<void>;
+  rmdir:(path:string)=>Promise<void>;
+}
+const manifest='Ligate.project.json';
+const safe=(s:string)=>s.replace(/[\x00-\x1f<>:"/\\|?*]/g,'_').slice(0,90).trim().replace(/[. ]+$/,'')
+  .replace(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i,'_$1$2') || 'Untitled';
+
+export function readRecord(raw:string):Item {
+  const item=JSON.parse(raw) as Item;
+  if(typeof item.id!=='string'||!item.id||typeof item.name!=='string')throw Error('Invalid record');
+  if(item.kind==='notebook')return readNote(raw);
+  if((item.kind!==undefined && item.kind!=='dna' && item.kind!=='protein')||
+    typeof item.seq!=='string'||!Array.isArray(item.features)||!Array.isArray(item.history)||
+    (item.kind!=='protein' && !Array.isArray(item.primers)))throw Error('Invalid sequence');
+  return item;
+}
+
+function layout(data:Tracked){
+  const paths=new Map<string,string>(),dirs=new Set<string>(),taken=new Set<string>();
+  function reserve(parent:string,name:string,extension=''){
+    const base=(parent?parent+'/':'')+safe(name);
+    let path=base+extension;
+    for(let i=2;taken.has(path.toLowerCase());i++) path=base+' ('+i+')'+extension;
+    taken.add(path.toLowerCase());
+    return path;
+  }
+  const visiting=new Set<string>();
+  function folder(id:string|null|undefined):string {
+    if(id==null)return '';
+    if(paths.has(id))return paths.get(id)!;
+    const row=data.folders.find(f=>f.id===id);
+    if(!row||visiting.has(id)) throw Error('Invalid folder tree');
+    visiting.add(id);
+    const path=reserve(folder(row.parentId),row.name);
+    visiting.delete(id);paths.set(id,path);dirs.add(path);
+    return path;
+  }
+  for(const f of data.folders)folder(f.id);
+  const records=[...data.documents,...data.proteins,...data.notes].map(item=>({
+    id:item.id,path:reserve(folder(data.folderOf[item.id]),item.name,item.kind==='notebook'?'.ligatenote':'.ligate'),item,
+  }));
+  return {dirs,records};
+}
+
+export class Project {
+  private files=new Map<string,string>();
+  private dirs=new Set<string>();
+  private ids=new Map<string,string>();
+  private index:string|null=null;
+  constructor(readonly disk:Disk){}
+  async open():Promise<Tracked|null>{
+    const raw=await this.disk.read(manifest);
+    if(raw===null)return null;
+    const m=JSON.parse(raw);
+    if(m.version!==1||![m.records,m.folders,m.oligos,m.alignments].every(Array.isArray)||!m.folderOf)throw Error('Invalid project');
+    const data:Tracked={documents:[],proteins:[],notes:[],folders:m.folders,folderOf:m.folderOf,oligos:m.oligos,alignments:m.alignments};
+    for(const {id,path} of m.records){
+      if(typeof path!=='string'||!path.endsWith('.ligate')&&!path.endsWith('.ligatenote')||
+        path.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:\x00]/.test(part))) throw Error('Invalid record path');
+      const text=await this.disk.read(path);
+      if(text===null) throw Error('Missing '+path);
+      const item=readRecord(text);
+      if(item.id!==id||this.ids.has(id)||this.files.has(path))throw Error('Conflicting record '+path);
+      if(item.kind==='notebook')data.notes.push(item);
+      else if(item.kind==='protein')data.proteins.push(item);
+      else data.documents.push(item);
+      this.files.set(path,text);this.ids.set(id,path);
+    }
+    const plan=layout(data);
+    if(plan.records.some(r=>this.ids.get(r.id)!==r.path))throw Error('The project index and record names differ. No files changed.');
+    this.dirs=plan.dirs;
+    this.index=raw;
+    return data;
+  }
+  async save(data:Tracked){
+    const {dirs,records}=layout(data);
+    const index=JSON.stringify({version:1,folders:data.folders,folderOf:data.folderOf,oligos:data.oligos,
+      alignments:data.alignments,records:records.map(({id,path})=>({id,path}))});
+    if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
+    const contents=new Map(records.map(r=>[r.path,JSON.stringify(r.item)]));
+    for(const dir of dirs)if(!this.dirs.has(dir))await this.disk.mkdir(dir);
+    for(const [path,text] of contents){
+      const old=this.files.get(path)??null;
+      if(old===text)continue;
+      await this.disk.write(path,text,old);
+      this.files.set(path,text);
+    }
+    if(index!==this.index)await this.disk.write(manifest,index,this.index);
+    this.index=index;
+    // A move is complete only after both the new copy and index are durable.
+    for(const {id,path} of records){
+      const previous=this.ids.get(id);
+      if(previous && !contents.has(previous) && this.files.has(previous)){
+        await this.disk.remove(previous,this.files.get(previous)!);
+        this.files.delete(previous);
+      }
+      this.ids.set(id,path);
+    }
+    for(const dir of [...this.dirs].reverse()) if(!dirs.has(dir))await this.disk.rmdir(dir);
+    this.dirs=dirs;
+  }
+}
+
+type Picker = (options:{mode:'readwrite'})=>Promise<FileSystemDirectoryHandle>;
+type Invoke = <T>(cmd:string,args?:Record<string,unknown>)=>Promise<T>;
+export async function chooseDisk():Promise<Disk|null> {
+  const host=window as Window & {showDirectoryPicker?:Picker;__TAURI_INTERNALS__?:{invoke:Invoke}};
+  const invoke=host.__TAURI_INTERNALS__?.invoke;
+  if(invoke){
+    const name=await invoke<string|null>('choose_project');
+    if(!name)return null;
+    const op=<T,>(action:string,path:string,text?:string,expected?:string|null)=>invoke<T>('project_file',{root:name,action,path,text,expected});
+    return {name,read:p=>op('read',p),mkdir:p=>op('mkdir',p),write:(p,t,e)=>op('write',p,t,e),
+      remove:(p,e)=>op('remove',p,undefined,e),rmdir:p=>op('rmdir',p)};
+  }
+  if(!host.showDirectoryPicker)throw Error('Folder access requires desktop Chrome, Edge or the Ligate desktop app.');
+  const root=await host.showDirectoryPicker({mode:'readwrite'});
+  async function directory(parts:string[],create=false){
+    let dir=root;
+    for(const part of parts)dir=await dir.getDirectoryHandle(part,{create});
+    return dir;
+  }
+  async function parent(path:string){
+    const parts=path.split('/');
+    const name=parts.pop()!;
+    return {dir:await directory(parts),name};
+  }
+  async function read(path:string){
+    try{
+      const {dir,name}=await parent(path);
+      return await (await (await dir.getFileHandle(name)).getFile()).text();
+    }catch(e){if(e instanceof DOMException&&e.name==='NotFoundError')return null;throw e;}
+  }
+  return {name:root.name,read,
+    async mkdir(path){await directory(path.split('/'),true);},
+    async write(path,text,expected){
+      if(await read(path)!==expected)throw Error('File already exists or changed outside Ligate: '+path);
+      const {dir,name}=await parent(path);
+      const file=await dir.getFileHandle(name,{create:true});
+      const stream=await file.createWritable();
+      try{await stream.write(text);await stream.close();}catch(e){await stream.abort().catch(()=>{});throw e;}
+    },
+    async remove(path,expected){
+      if(await read(path)!==expected)throw Error('Original file changed. Both copies retained.');
+      const {dir,name}=await parent(path);
+      await dir.removeEntry(name);
+    },
+    async rmdir(path){
+      const {dir,name}=await parent(path);
+      try{await dir.removeEntry(name);}catch(e){
+        if(!(e instanceof DOMException && ['InvalidModificationError','NotFoundError'].includes(e.name)))throw e;
+      }
+    },
+  };
+}

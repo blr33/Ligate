@@ -1,6 +1,6 @@
 import { NoteTable } from './NoteTable';
-import { NoteOutput } from './NotePrint';
-import { RichText } from './RichText';
+import { dateLabel, NoteOutput } from './NotePrint';
+import { RichText, TextTools } from './RichText';
 import { saveNote } from './noteFile';
 import { useMemo, useState, useRef, useEffect } from 'react';
 import {
@@ -27,19 +27,23 @@ const NEW_ITEM_CHOICES: Array<{ kind: NewItemKind; label: string; note: string }
   { kind: 'plasmid', label: 'Plasmid', note: 'Circular double-stranded DNA.' },
   { kind: 'linear', label: 'Linear DNA', note: 'A fragment, insert or PCR product.' },
   { kind: 'oligo', label: 'Oligo', note: 'A short single strand, such as a primer.' },
+  { kind: 'rna', label: 'RNA', note: 'Single-stranded RNA.' },
+  { kind: 'part', label: 'Part', note: 'A reusable linear DNA fragment.' },
   { kind: 'protein', label: 'Protein', note: 'An amino acid sequence.' },
 ];
 
-export function NewItemDialog({ onClose, onCreate }: {
+export function NewItemDialog({ onClose, onCreate, initialKind='plasmid', initialText='' }: {
+  initialKind?: NewItemKind;
+  initialText?: string;
   onClose: () => void;
   onCreate: (kind: NewItemKind, name: string, text: string) => void;
 }) {
-  const [kind, setKind] = useState<NewItemKind>('plasmid');
+  const [kind, setKind] = useState<NewItemKind>(initialKind);
   const [name, setName] = useState('');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
 
   const isNote = kind === 'notebook';
-  const cleaned = isNote ? text : kind === 'protein' ? normalizeProtein(text) : normalizeSeq(text);
+  const cleaned = isNote ? text : kind === 'protein' ? normalizeProtein(text) : kind==='rna' ? normalizeSeq(text).replaceAll('T','U') : normalizeSeq(text);
   const placeholderName = isNote ? 'Untitled entry' : kind === 'protein' ? 'Untitled protein' : 'Untitled';
 
   return (
@@ -380,24 +384,93 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
   const setBlocks = (change: (blocks: NoteBlock[]) => NoteBlock[]) =>
     onChange((n) => ({ ...n, blocks: change(n.blocks) }));
 
-  const addBlock = (block: NoteBlock) => setBlocks((blocks) => [...blocks, block]);
-
+  const [menu,setMenu]=useState<'insert'|'file'|null>(null);
+  const bar=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    function away(e:PointerEvent){if(!bar.current?.contains(e.target as Node))setMenu(null);}
+    function esc(e:KeyboardEvent){if(e.key==='Escape')setMenu(null);}
+    document.addEventListener('pointerdown',away);
+    document.addEventListener('keydown',esc);
+    return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',esc);};
+  },[]);
+  const addBlock = (block: NoteBlock) => {
+    setMenu(null);
+    setBlocks(blocks=>[...blocks,block]);
+    requestAnimationFrame(()=>{
+      const last=area.current?.querySelector<HTMLElement>('[data-block]:last-child');
+      last?.scrollIntoView({block:'nearest'});
+      last?.querySelector<HTMLElement>('.note-text, input:not([type=checkbox])')?.focus();
+    });
+  };
+  const row='block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-teal/10';
+  const pop='absolute left-0 top-full z-30 mt-1 w-48 rounded-md border border-current/10 bg-white py-1 shadow-lg dark:bg-navy-700';
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b border-current/10 px-4 py-2">
-        <input
-          className="w-full bg-transparent text-[15px] font-semibold outline-none"
-          value={entry.name}
-          aria-label="Entry title"
-          onChange={(e) => onChange((n) => ({ ...n, name: e.target.value }))}
-        />
-        <p className="mt-0.5 text-[11px] opacity-55">
-          {`Started ${formatWhen(entry.createdAt)} \u00b7 last changed ${formatWhen(entry.updatedAt)}`}
-        </p>
+      <div ref={bar} className="flex flex-wrap items-center gap-2 border-b border-current/10 px-3 py-1 text-xs">
+        <div className="relative">
+          <button className="rounded px-2 py-1 hover:bg-current/5" aria-label="Note actions" aria-expanded={menu==='file'}
+            onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='file'?null:'file')}>File ▾</button>
+          {menu==='file' && <div className={pop} onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(null)}>
+            <button className={row} onClick={()=>saveNote(entry)}>Save note</button>
+            <button className={row} onClick={()=>preview(false)}>Print note</button>
+            <button className={row} onClick={()=>preview(true)}>Print selection{checked.length?' ('+checked.length+')':''}</button>
+            <p className="px-3 py-1 text-[11px] opacity-60">Save HTML from print preview</p>
+          </div>}
+        </div>
+        <div className="relative">
+          <button className="rounded px-2 py-1 hover:bg-current/5" aria-label="Insert" aria-expanded={menu==='insert'}
+            onClick={()=>setMenu(menu==='insert'?null:'insert')}>Insert ▾</button>
+          {menu==='insert' && <div className={pop}>
+          <button className={row} onClick={()=>{
+            const now = new Date();
+            addBlock({id:newBlockId(),kind:'date',date:new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)});
+          }}>Add date</button>
+          <label className={row}>Add image
+            <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{
+              setMenu(null);const file=e.target.files?.[0];
+              e.target.value='';
+              if (!file) return;
+              if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)) return setNotice('Choose a PNG, JPEG, GIF or WebP image.');
+              const reader=new FileReader();
+              reader.onload=()=>addBlock({kind:'image',id:newBlockId(),src:String(reader.result),caption:file.name});
+              reader.onerror=()=>setNotice('Could not read image.');
+              reader.readAsDataURL(file);
+            }}/>
+          </label>
+          <button className={row} onClick={() => addBlock({ id: newBlockId(), kind: 'text', text: '' })}>
+            Add text
+          </button>
+          <button className={row} onClick={() => addBlock(emptyTable())}>Add table</button>
+        <select
+          className="rounded border border-current/15 bg-transparent px-1.5 py-0.5"
+          value=""
+          aria-label="Link a sequence"
+          onChange={(e) => {
+            const id = e.target.value;setMenu(null);
+            if (id !== '') onChange((n) => ({ ...n, links: n.links.includes(id) ? n.links : [...n.links, id] }));
+          }}
+        >
+          <option value="">Link a sequence…</option>
+          {linkable.filter((i) => !entry.links.includes(i.id)).map((i) => (
+            <option key={i.id} value={i.id}>{i.name}</option>
+          ))}
+        </select>
+          </div>}
+        </div>
+        <TextTools area={area}/>
       </div>
-
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-current/10 px-4 py-2 text-[11px]">
-        <span className="opacity-55">About</span>
+      {notice && <p role="status" className="px-4 pt-2 text-xs">{notice}</p>}
+      {output && <NoteOutput entry={{...entry,blocks:output.blocks}} links={linked.map(l=>l.name)}
+        fragment={output.fragment} partial={output.partial} close={()=>setOutput(null)}/>}
+      <div ref={area} className="min-h-0 flex-1 overflow-auto px-2 py-6">
+        <div className="mx-auto max-w-5xl pb-32">
+          <div className="mx-7 mb-4 flex items-center gap-2 border-b border-teal/70">
+            <svg width="19" height="22" viewBox="0 0 18 22" fill="currentColor" className="shrink-0 opacity-30" aria-hidden><path d="M2 1h8v6h6v14H2zM11 1l5 5h-5z"/></svg>
+            <input aria-label="Entry title" title={'Started '+formatWhen(entry.createdAt)+' · Edited '+formatWhen(entry.updatedAt)}
+              className="min-w-0 flex-1 bg-transparent text-[26px] font-semibold tracking-tight outline-none"
+              value={entry.name} placeholder="Untitled entry" onChange={e=>onChange(n=>({...n,name:e.target.value}))}/>
+          </div>
+          {linked.length>0 && <div className="mx-7 mb-3 flex flex-wrap gap-2 text-xs">
         {linked.map((item) => (
           <span key={item.id} className="flex items-center gap-1 rounded-full border border-current/15 py-0.5 pr-1 pl-2">
             <button className="hover:underline" onClick={() => onOpen(item.id)}>{item.name}</button>
@@ -410,35 +483,10 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
             </button>
           </span>
         ))}
-        <select
-          className="rounded border border-current/15 bg-transparent px-1.5 py-0.5"
-          value=""
-          aria-label="Link a sequence"
-          onChange={(e) => {
-            const id = e.target.value;
-            if (id !== '') onChange((n) => ({ ...n, links: n.links.includes(id) ? n.links : [...n.links, id] }));
-          }}
-        >
-          <option value="">Link a sequence…</option>
-          {linkable.filter((i) => !entry.links.includes(i.id)).map((i) => (
-            <option key={i.id} value={i.id}>{i.name}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 border-b border-current/10 px-4 py-2">
-        <button className={primaryButtonClass} onClick={()=>saveNote(entry)}>Save note</button>
-        <button className={buttonClass} onClick={()=>preview(false)}>Print note</button>
-        <button className={buttonClass} onMouseDown={e=>e.preventDefault()} onClick={()=>preview(true)}>Print selection{checked.length ? ' ('+checked.length+')' : ''}</button>
-        <span className="text-xs opacity-65">Save HTML from print preview</span>
-      </div>
-      {notice && <p role="status" className="px-4 pt-2 text-xs">{notice}</p>}
-      {output && <NoteOutput entry={{...entry,blocks:output.blocks}} links={linked.map(l=>l.name)}
-        fragment={output.fragment} partial={output.partial} close={()=>setOutput(null)}/>}
-      <div ref={area} className="min-h-0 flex-1 overflow-auto px-4 py-3">
+          </div>}
         {entry.blocks.map((block, index) => (
-          <div key={block.id} className="flex items-start gap-2">
-          <input type="checkbox" className="mt-2 accent-teal" aria-label={'Select block '+(index+1)}
+          <div key={block.id} data-block className="group/block flex items-start gap-3.5">
+          <input type="checkbox" className="mt-2 accent-teal opacity-0 checked:opacity-100 focus:opacity-100 group-hover/block:opacity-70" aria-label={'Select block '+(index+1)}
             checked={checked.includes(block.id)} onChange={e=>setChecked(e.target.checked ? [...checked,block.id] : checked.filter(id=>id!==block.id))}/>
           <BlockEditor
             block={block}
@@ -450,27 +498,6 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
           />
           </div>
         ))}
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button className={buttonClass} onClick={()=>{
-            const now = new Date();
-            addBlock({id:newBlockId(),kind:'date',date:new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)});
-          }}>Add date</button>
-          <label className={buttonClass}>Add image
-            <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{
-              const file=e.target.files?.[0];
-              e.target.value='';
-              if (!file) return;
-              if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)) return setNotice('Choose a PNG, JPEG, GIF or WebP image.');
-              const reader=new FileReader();
-              reader.onload=()=>addBlock({kind:'image',id:newBlockId(),src:String(reader.result),caption:file.name});
-              reader.onerror=()=>setNotice('Could not read image.');
-              reader.readAsDataURL(file);
-            }}/>
-          </label>
-          <button className={buttonClass} onClick={() => addBlock({ id: newBlockId(), kind: 'text', text: '' })}>
-            Add text
-          </button>
-          <button className={buttonClass} onClick={() => addBlock(emptyTable())}>Add table</button>
         </div>
       </div>
     </div>
@@ -508,15 +535,18 @@ function BlockEditor({ block, onChange, onRemove, onMoveUp }: {
   onMoveUp?: (() => void) | undefined;
 }) {
   return (
-    <div className="group relative mb-3 min-w-0 flex-1 pr-10">
-      <div className="absolute top-0 right-0 flex gap-1 opacity-45 group-hover:opacity-100">
+    <div className="group relative mb-3 min-w-0 flex-1 pr-7">
+      <div className="absolute top-0 right-0 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
         {onMoveUp && <button className="px-1 text-[11px]" aria-label="Move up" onClick={onMoveUp}>↑</button>}
         {onRemove && <button className="px-1 text-[11px]" aria-label="Remove block" onClick={onRemove}>×</button>}
       </div>
       {block.kind === 'date' ? (
-        <div className="border-t border-current/25 bg-current/5 p-3">
-          <input aria-label="Section date" className="rounded-full border border-current/25 px-3 py-1 text-xs" type="date"
-            value={block.date} onChange={e=>{if(e.target.value) onChange({...block,date:e.target.value});}}/>
+        <div className="border-t border-current/25 bg-slate-100 px-3 py-2.5 dark:bg-white/5">
+          <label className="relative inline-flex items-center gap-1.5 rounded-full border border-current/20 bg-white px-2.5 py-1 text-xs font-medium focus-within:ring-1 dark:bg-navy">
+            ▦ {dateLabel(block.date)}
+            <input aria-label="Section date" className="absolute inset-0 w-full cursor-pointer opacity-0" type="date"
+              onClick={e=>e.currentTarget.showPicker?.()} value={block.date} onChange={e=>{if(e.target.value) onChange({...block,date:e.target.value});}}/>
+          </label>
         </div>
       ) : block.kind === 'image' ? (
         <figure className="rounded border border-current/15 p-3">

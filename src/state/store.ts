@@ -42,6 +42,8 @@ export interface Selection {
 }
 
 interface AppState {
+  closedTabs: string[];
+  loadProject: (data:Tracked)=>void;
   documents: DnaSequence[];
   /** Protein items, kept apart from DNA so that DNA code stays DNA code. */
   proteins: ProteinSequence[];
@@ -141,7 +143,7 @@ interface AppState {
   /** Backspace (backward) or Delete (forward): the selection, or one base beside the cursor. */
   deleteAtCursor: (direction: 'backward' | 'forward') => void;
   deleteSelection: () => void;
-  duplicateActive: (name?: string, folder?: string | null) => void;
+  copyItem: (sourceId: string, name?: string, folder?: string | null) => void;
   reverseComplementActive: () => void;
   setOriginHere: () => void;
   toggleTopology: () => void;
@@ -163,9 +165,9 @@ function inheritFolder(state: { activeId: string | null; folderOf: Record<string
  * you have, so it is left alone.
  */
 const TRACKED = ['documents', 'proteins', 'notes', 'folders', 'folderOf', 'oligos', 'alignments'] as const;
-type Tracked = Pick<AppState, (typeof TRACKED)[number]>;
+export type Tracked = Pick<AppState, (typeof TRACKED)[number]>;
 
-function trackedOf(state: AppState): Tracked {
+export function trackedOf(state: AppState): Tracked {
   return {
     documents: state.documents,
     proteins: state.proteins,
@@ -250,6 +252,13 @@ export const useStore = create<AppState>((rawSet, get) => {
   };
 
   return ({
+  closedTabs: [],
+  loadProject: data=>{
+    past=[];future=[];run=null;regionAnchor=null;
+    const first=data.documents[0]??data.proteins[0]??data.notes[0];
+    rawSet({...data,activeId:first?.id??null,closedTabs:[],collapsed:[],selection:null,cursor:null,
+      panel:null,activeAlignmentId:null,view:first?.kind==='notebook'?'entry':first?.kind==='protein'?'protein':'sequence'});
+  },
   documents: [],
   proteins: [],
   notes: [],
@@ -341,13 +350,13 @@ export const useStore = create<AppState>((rawSet, get) => {
     const doc: DnaSequence = {
       ...emptySequence(name),
       id: newId('seq'),
-      seq,
+      seq: molecule==='rna' ? seq.replaceAll('T','U') : seq,
       molecule,
       topology: molecule === 'plasmid' ? 'circular' : 'linear',
       history: [{
         id: newId('step'),
         kind: 'created',
-        description: `Created as ${molecule === 'plasmid' ? 'a plasmid' : molecule === 'oligo' ? 'an oligo' : 'linear DNA'}.`,
+        description: `Created as ${molecule === 'plasmid' ? 'a plasmid' : molecule === 'oligo' ? 'an oligo' : molecule==='rna' ? 'RNA' : molecule==='part' ? 'a part' : 'linear DNA'}.`,
         at: new Date().toISOString(),
       }],
     };
@@ -379,7 +388,10 @@ export const useStore = create<AppState>((rawSet, get) => {
       id: newId('note'),
       kind: 'notebook',
       name,
-      blocks: [{ id: newId('block'), kind: 'text', text }],
+      blocks: [
+        {id:newId('block'),kind:'date',date:new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)},
+        {id:newId('block'),kind:'text',text},
+      ],
       links,
       createdAt: now,
       updatedAt: now,
@@ -403,22 +415,15 @@ export const useStore = create<AppState>((rawSet, get) => {
     }));
   },
 
-  closeItem: (id) => {
-    const state = get();
-    if (state.proteins.some((p) => p.id === id) || state.notes.some((n) => n.id === id)) {
-      set((s) => {
-        const proteins = s.proteins.filter((p) => p.id !== id);
-        const notes = s.notes.filter((n) => n.id !== id);
-        const left: Item[] = [...s.documents, ...proteins, ...notes];
-        return {
-          proteins,
-          notes,
-          activeId: s.activeId === id ? left[left.length - 1]?.id ?? null : s.activeId,
-        };
-      });
-      return;
+  closeItem: id=>{
+    const state=get();
+    const closedTabs=[...state.closedTabs,id];
+    set({closedTabs});
+    if(id===state.activeId){
+      const next=state.items().filter(item=>!closedTabs.includes(item.id)).at(-1);
+      if(next) state.setActive(next.id);
+      else set({activeId:null,selection:null,cursor:null,panel:null});
     }
-    state.closeDocument(id);
   },
 
   closeDocument: (id) =>
@@ -441,7 +446,7 @@ export const useStore = create<AppState>((rawSet, get) => {
           ? 'notebook'
           : 'dna';
       const views: readonly ViewTab[] = VIEWS_BY_KIND[kind];
-      return { activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
+      return { closedTabs:s.closedTabs.filter(tab=>tab!==id),activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
     }),
   setView: (view) => set({ view }),
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
@@ -699,18 +704,28 @@ export const useStore = create<AppState>((rawSet, get) => {
     get().say(`Deleted ${removed} bases.`);
   },
 
-  duplicateActive: (name, folder) => {
-    const doc = get().active();
-    if (!doc) return;
-    const copy = duplicate(doc, name?.trim() || `${doc.name} copy`);
-    const destination = folder === undefined ? get().folderOf[doc.id] : folder;
-    set((s) => ({
-      documents: [...s.documents, copy],
-      activeId: copy.id,
-      selection: null, cursor: null,
-      folderOf: destination ? { ...s.folderOf, [copy.id]: destination } : s.folderOf,
+  copyItem: (sourceId, name, folder) => {
+    const source = get().items().find(item=>item.id===sourceId);
+    if (!source) return;
+    const destination = folder === undefined ? get().folderOf[source.id] : folder;
+    const names = new Set(get().items().filter(i=>get().folderOf[i.id]===(destination??undefined)).map(i=>i.name));
+    const base = name?.trim() || source.name+' copy';
+    let title = base;
+    for (let i=2; names.has(title); i++) title = base+' '+i;
+    const now = new Date().toISOString();
+    const copy: Item = source.kind==='notebook'
+      ? {...structuredClone(source),id:newId('note'),name:title,createdAt:now,updatedAt:now}
+      : source.kind==='protein'
+        ? {...structuredClone(source),id:newId('prot'),name:title}
+        : duplicate(source,title);
+    set(s=>({
+      ...(copy.kind==='notebook' ? {notes:[...s.notes,copy],view:'entry' as const}
+        : copy.kind==='protein' ? {proteins:[...s.proteins,copy],view:'protein' as const}
+        : {documents:[...s.documents,copy],view:'sequence' as const}),
+      activeId:copy.id, selection:null, cursor:null,
+      folderOf: destination ? {...s.folderOf,[copy.id]:destination} : s.folderOf,
     }));
-    get().say(`Copied ${doc.name}.`);
+    get().say('Created '+title+'.');
   },
 
   reverseComplementActive: () => {
