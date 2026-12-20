@@ -36,6 +36,10 @@ jobs:
             name: Windows
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
+    env:
+      # Shown in the app's status bar, and the same number as the release tag,
+      # so anyone can tell which download they have installed.
+      VITE_LIGATE_BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
