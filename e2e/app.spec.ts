@@ -30,7 +30,7 @@ test('switches between the views along the bottom', async ({ page }) => {
 test('shows every menu, with unbuilt commands greyed out', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Restriction Cloning…' })).toBeEnabled();
-  await expect(page.getByRole('menuitem', { name: 'Gibson Assembly…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'In-Fusion Cloning…' })).toBeDisabled();
 });
 
 test('finds a command in the palette and runs it', async ({ page }) => {
@@ -208,4 +208,51 @@ test('designs CRISPR guides and adds one as a feature', async ({ page }) => {
   await rows.first().getByRole('checkbox').check();
   await page.getByRole('button', { name: /^Add 1 as feature$/ }).click();
   await expect(page.getByRole('cell', { name: 'SpCas9 guide 1' })).toBeVisible();
+});
+
+/** Three fragments of one circle, each sharing 25 bases with the next. */
+function gibsonFasta(): string {
+  let seed = 12345;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed >>> 8) / 0x7fffff;
+  };
+  let circle = '';
+  for (let i = 0; i < 900; i++) circle += 'ACGT'[Math.floor(random() * 4)] as string;
+  const take = (from: number, to: number) =>
+    to <= circle.length ? circle.slice(from, to) : circle.slice(from) + circle.slice(0, to - circle.length);
+  return [
+    `>partA\n${take(0, 325)}`,
+    `>partB\n${take(300, 625)}`,
+    `>partC\n${take(600, 925)}`,
+  ].join('\n');
+}
+
+test('plans a Gibson assembly from three fragments', async ({ page }) => {
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'parts.fasta',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(gibsonFasta()),
+  });
+  await expect(page.getByText('Opened 3 sequences.')).toBeVisible();
+
+  await page.getByRole('menuitem', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Gibson Assembly…' }).click();
+  const dialog = page.locator('div[role="dialog"]');
+  // The three linear parts are ticked, the circular example plasmid is not.
+  await expect(dialog.getByRole('row', { name: /partA/ })).toBeVisible();
+  await expect(dialog.getByText(/The product is 900 bp and circular/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open the product' }).click();
+  await expect(page.getByText(/Opened partA assembly, 900 bp/)).toBeVisible();
+});
+
+test('says what is wrong with a Golden Gate assembly', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Golden Gate Assembly…' }).click();
+  const dialog = page.locator('div[role="dialog"]');
+  await expect(dialog.getByRole('heading', { name: 'Golden Gate assembly' })).toBeVisible();
+  // Only the circular example plasmid is open, and it has no BsaI site.
+  await dialog.getByRole('checkbox').first().check();
+  await expect(dialog.getByText(/at least two fragments|no BsaI site/)).toBeVisible();
 });

@@ -13,13 +13,13 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  CrisprDialog, GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
+  AssemblyDialog, CrisprDialog, GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
-  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | 'crispr' | null;
+  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | 'crispr' | 'gibson' | 'goldenGate' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -105,6 +105,8 @@ export default function App() {
           simulateGel: () => setDialog('gel'),
           alignReads: () => setDialog('sanger'),
           designGuides: () => setDialog('crispr'),
+          gibsonAssembly: () => setDialog('gibson'),
+          goldenGateAssembly: () => setDialog('goldenGate'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -297,6 +299,17 @@ export default function App() {
             for (const f of features) store.addFeature(f);
             store.setView('features');
             store.say(`Added ${features.length} guide${features.length === 1 ? '' : 's'} as features.`);
+          }}
+        />
+      )}
+      {(dialog === 'gibson' || dialog === 'goldenGate') && (
+        <AssemblyDialog
+          documents={store.documents}
+          mode={dialog === 'gibson' ? 'gibson' : 'goldenGate'}
+          onClose={() => setDialog(null)}
+          onOpen={(product) => {
+            store.openDocument(product);
+            store.say(`Opened ${product.name}, ${formatBases(product.seq.length)} bp.`);
           }}
         />
       )}

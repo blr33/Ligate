@@ -51,6 +51,8 @@ export interface CommandContext {
     simulateGel: () => void;
     alignReads: () => void;
     designGuides: () => void;
+    gibsonAssembly: () => void;
+    goldenGateAssembly: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -164,8 +166,8 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Actions',
       items: [
         { id: 'act.restriction', label: 'Restriction Cloning…', run: a.restrictionClone, enabled: doc },
-        { id: 'act.gibson', label: 'Gibson Assembly…', enabled: false },
-        { id: 'act.goldenGate', label: 'Golden Gate Assembly…', enabled: false },
+        { id: 'act.gibson', label: 'Gibson Assembly…', run: a.gibsonAssembly, enabled: doc },
+        { id: 'act.goldenGate', label: 'Golden Gate Assembly…', run: a.goldenGateAssembly, enabled: doc },
         { id: 'act.inFusion', label: 'In-Fusion Cloning…', enabled: false },
         { id: 'act.gateway', label: 'Gateway Cloning…', enabled: false },
         { id: 'act.pcr', label: 'PCR…', enabled: false, separatorBefore: true },

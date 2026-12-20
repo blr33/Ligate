@@ -3,6 +3,7 @@ import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } 
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
 import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
 import { restrictionClone } from '../core/cloning';
+import { assemblyPrimers, planGibson, planGoldenGate, TYPE_IIS } from '../core/assembly';
 import { findGuides, findOffTargets, NUCLEASES, type Nuclease } from '../core/crispr';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
@@ -1204,6 +1205,205 @@ export function CrisprDialog({ doc, documents, selection, onAdd, onSelect, onClo
         , weighting a mismatch next to the PAM far more heavily than one at the far end. There is no
         genome in the app, so a guide meant for cells still needs a genome-wide check.
       </p>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Gibson and Golden Gate assembly
+ * ------------------------------------------------------------------ */
+
+export type AssemblyMode = 'gibson' | 'goldenGate';
+
+export function AssemblyDialog({ documents, mode: initialMode, onOpen, onClose }: {
+  documents: DnaSequence[];
+  mode: AssemblyMode;
+  onOpen: (doc: DnaSequence) => void;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<AssemblyMode>(initialMode);
+  const [enzymeName, setEnzymeName] = useState(TYPE_IIS[0]?.name ?? 'BsaI');
+  const [picked, setPicked] = useState<string[]>(() => documents.filter((d) => d.topology === 'linear').slice(0, 6).map((d) => d.id));
+
+  const fragments = picked
+    .map((id) => documents.find((d) => d.id === id))
+    .filter((d): d is DnaSequence => d !== undefined);
+  const enzyme = TYPE_IIS.find((e) => e.name === enzymeName) ?? (TYPE_IIS[0] as Enzyme);
+
+  const gibson = useMemo(() => (mode === 'gibson' ? planGibson(fragments) : undefined), [mode, picked.join(','), documents]);
+  const golden = useMemo(
+    () => (mode === 'goldenGate' ? planGoldenGate(fragments, enzyme) : undefined),
+    [mode, enzymeName, picked.join(','), documents],
+  );
+  const primers = useMemo(
+    () => (mode === 'gibson' && fragments.length >= 2 ? assemblyPrimers(fragments) : []),
+    [mode, picked.join(','), documents],
+  );
+
+  const product = mode === 'gibson' ? gibson?.product : golden?.product;
+  const problems = (mode === 'gibson' ? gibson?.problems : golden?.problems) ?? [];
+
+  const toggle = (id: string) => {
+    setPicked((previous) => (previous.includes(id) ? previous.filter((p) => p !== id) : [...previous, id]));
+  };
+
+  return (
+    <Modal
+      title={mode === 'gibson' ? 'Gibson assembly' : 'Golden Gate assembly'}
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button
+            className={primaryButtonClass}
+            disabled={!product}
+            onClick={() => { if (product) { onOpen(product); onClose(); } }}
+          >
+            Open the product
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-end gap-4">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Method</span>
+          <select className={inputClass} value={mode} onChange={(e) => setMode(e.target.value as AssemblyMode)}>
+            <option value="gibson">Gibson, joining shared ends</option>
+            <option value="goldenGate">Golden Gate, joining overhangs</option>
+          </select>
+        </label>
+        {mode === 'goldenGate' && (
+          <label className="block">
+            <span className="mb-1 block opacity-65">Enzyme</span>
+            <select className={inputClass} value={enzymeName} onChange={(e) => setEnzymeName(e.target.value)}>
+              {TYPE_IIS.map((e) => <option key={e.name} value={e.name}>{`${e.name} (${e.site})`}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <p className="mb-2 opacity-65">
+        {mode === 'gibson'
+          ? 'Tick the fragments to join. The first one sets the direction, as a vector backbone would, and the rest are turned round if they fit better that way.'
+          : 'Tick the fragments to join. Each needs one site for the enzyme at each end, pointing inwards, and none in between.'}
+      </p>
+
+      <ul className="mb-3">
+        {documents.map((d) => (
+          <li key={d.id} className="py-0.5">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={picked.includes(d.id)} onChange={() => toggle(d.id)} />
+              <span>{d.name}</span>
+              <span className="opacity-65">{`${formatBases(d.seq.length)} bp, ${d.topology}`}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+
+      {problems.length > 0 && (
+        <ul className="mb-3 text-amber">
+          {problems.map((p) => <li key={p} className="py-0.5">{p}</li>)}
+        </ul>
+      )}
+
+      {mode === 'gibson' && gibson?.ok && (
+        <>
+          <h3 className="mb-1 font-semibold">In this order</h3>
+          <table className="mb-3 w-full border-collapse text-left">
+            <thead className="opacity-65">
+              <tr>
+                <th className="py-1 pr-3 font-medium">Fragment</th>
+                <th className="py-1 pr-3 font-medium">Direction</th>
+                <th className="py-1 pr-3 font-medium">Length</th>
+                <th className="py-1 font-medium">Shared end with the next</th>
+              </tr>
+            </thead>
+            <tbody>
+              {gibson.order.map((placed, i) => {
+                const overlap = gibson.overlaps.find((o) => o.from === i);
+                return (
+                  <tr key={placed.id} className="border-t border-current/10">
+                    <td className="py-1 pr-3">{placed.name}</td>
+                    <td className="py-1 pr-3">{placed.flipped ? 'reversed' : 'as given'}</td>
+                    <td className="py-1 pr-3 tabular-nums">{`${formatBases(placed.seq.length)} bp`}</td>
+                    <td className="py-1 font-mono">
+                      {overlap ? `${overlap.length} bp ${overlap.sequence.slice(0, 12)}…` : '\u2014'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="mb-3">
+            {`The product is ${formatBases(gibson.product?.seq.length ?? 0)} bp and ${gibson.circular ? 'circular' : 'linear'}.`}
+          </p>
+        </>
+      )}
+
+      {mode === 'gibson' && !gibson?.ok && primers.length > 0 && (
+        <>
+          <h3 className="mb-1 font-semibold">Primers that would add the shared ends</h3>
+          <p className="mb-2 opacity-65">
+            Each primer carries a 5&rsquo; tail copied from the fragment it has to meet, in the order you
+            ticked them. Amplify each fragment with its pair and the products will overlap.
+          </p>
+          <table className="w-full border-collapse text-left">
+            <thead className="opacity-65">
+              <tr>
+                <th className="py-1 pr-3 font-medium">Primer</th>
+                <th className="py-1 pr-3 font-medium">Sequence (tail, then the part that anneals)</th>
+                <th className="py-1 font-medium">Tm</th>
+              </tr>
+            </thead>
+            <tbody>
+              {primers.flatMap((pair) => [pair.forward, pair.reverse].map((primer) => (
+                <tr key={primer.name} className="border-t border-current/10">
+                  <td className="py-1 pr-3">{primer.name}</td>
+                  <td className="py-1 pr-3 font-mono break-all">
+                    <span className="opacity-60">{primer.tail}</span>
+                    {primer.anneal}
+                  </td>
+                  <td className="py-1 tabular-nums">{`${primer.tm.toFixed(1)} \u00b0C`}</td>
+                </tr>
+              )))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {mode === 'goldenGate' && golden && golden.order.length > 0 && (
+        <>
+          <h3 className="mb-1 font-semibold">In this order</h3>
+          <table className="mb-3 w-full border-collapse text-left">
+            <thead className="opacity-65">
+              <tr>
+                <th className="py-1 pr-3 font-medium">Piece</th>
+                <th className="py-1 pr-3 font-medium">Direction</th>
+                <th className="py-1 pr-3 font-medium">Length</th>
+                <th className="py-1 pr-3 font-medium">Left overhang</th>
+                <th className="py-1 font-medium">Right overhang</th>
+              </tr>
+            </thead>
+            <tbody>
+              {golden.order.map((p) => (
+                <tr key={p.fragmentId} className="border-t border-current/10">
+                  <td className="py-1 pr-3">{p.fragmentName}</td>
+                  <td className="py-1 pr-3">{p.flipped ? 'reversed' : 'as given'}</td>
+                  <td className="py-1 pr-3 tabular-nums">{`${formatBases(p.length)} bp`}</td>
+                  <td className="py-1 pr-3 font-mono">{p.leftOverhang}</td>
+                  <td className="py-1 font-mono">{p.rightOverhang}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {golden.product && (
+            <p className="mb-3">
+              {`The product is ${formatBases(golden.product.seq.length)} bp and ${golden.circular ? 'circular' : 'linear'}.`}
+            </p>
+          )}
+        </>
+      )}
     </Modal>
   );
 }
