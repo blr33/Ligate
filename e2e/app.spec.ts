@@ -189,3 +189,23 @@ test('says when a read belongs to a different construct', async ({ page }) => {
   });
   await expect(page.getByRole('cell', { name: /no match on pDemo/ })).toBeVisible();
 });
+
+test('designs CRISPR guides and adds one as a feature', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Design CRISPR Guides…' }).click();
+  const rows = page.locator('div[role="dialog"] tbody tr');
+  await expect(rows.first()).toBeVisible();
+  // Every spacer is 20 bases with an NGG PAM next to it.
+  await expect(rows.first().locator('td').nth(1)).toHaveText(/^[ACGT]{20}/);
+  await expect(rows.first().locator('td').nth(2)).toHaveText(/^[ACGT]GG$/);
+
+  // Cas12a reads its PAM before the protospacer, and its spacer is longer.
+  await page.getByLabel('Nuclease').selectOption('Cas12a (Cpf1)');
+  await expect(rows.first().locator('td').nth(2)).toHaveText(/^TTT[ACG]$/);
+  await expect(rows.first().locator('td').nth(1)).toHaveText(/^[ACGT]{23}/);
+
+  await page.getByLabel('Nuclease').selectOption('SpCas9 (NGG)');
+  await rows.first().getByRole('checkbox').check();
+  await page.getByRole('button', { name: /^Add 1 as feature$/ }).click();
+  await expect(page.getByRole('cell', { name: 'SpCas9 guide 1' })).toBeVisible();
+});
