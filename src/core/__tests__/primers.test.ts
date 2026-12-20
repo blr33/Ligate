@@ -156,3 +156,81 @@ function makeSequence(n: number): string {
   }
   return out;
 }
+
+describe('findBindings with a 5′ tail', () => {
+  // A 20-base stretch to anneal to, with room on both sides.
+  const anneal = 'GCTAGCATCGGATCCATTGC';
+  const left = 'TTTTTTTTTTAAAAAAAAAA';
+  const right = 'CCCCCCCCCCGGGGGGGGGG';
+  const template: DnaSequence = {
+    ...emptySequence('pTail'),
+    id: 'seq_tail',
+    seq: left + anneal + right,
+    topology: 'linear',
+  };
+
+  it('reports no mismatch for a primer that matches throughout', () => {
+    const b = findBindings(template, [makePrimer('exact', anneal)]);
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ start: left.length, matchLength: 20, mismatches: 0, overhang: 0, tail: '' });
+  });
+
+  it('counts the bases of a deliberate tail that differ from the template', () => {
+    // A restriction site added on the 5′ end, over template bases that differ.
+    const primer = makePrimer('tailed', 'GAATTC' + anneal);
+    const b = findBindings(template, [primer]);
+    expect(b).toHaveLength(1);
+    expect(b[0]!.matchLength).toBe(20);
+    expect(b[0]!.tail).toBe('GAATTC');
+    // The six template bases upstream are AAAAAA, so only the two As of GAATTC match.
+    expect(b[0]!.mismatches).toBe(4);
+    expect(b[0]!.overhang).toBe(0);
+  });
+
+  it('treats a tail that matches the template as part of the match', () => {
+    const primer = makePrimer('extended', left.slice(-6) + anneal);
+    // Nothing is a tail if it anneals, so the match simply runs six bases longer.
+    expect(findBindings(template, [primer])[0]).toMatchObject({
+      start: left.length - 6,
+      matchLength: 26,
+      tail: '',
+      mismatches: 0,
+    });
+  });
+
+  it('calls bases hanging off a linear end an overhang, not a mismatch', () => {
+    const primer = makePrimer('hanging', 'GGGG' + left.slice(0, 6) + anneal);
+    const b = findBindings({ ...template, seq: left.slice(0, 6) + anneal + right }, [primer]);
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ overhang: 4, mismatches: 0 });
+  });
+
+  it('compares the tail against the other strand for a reverse primer', () => {
+    const primer = makePrimer('tailed reverse', 'GAATTC' + reverseComplement(anneal));
+    const b = findBindings(template, [primer]);
+    expect(b).toHaveLength(1);
+    expect(b[0]!.strand).toBe(-1);
+    expect(b[0]!.start).toBe(left.length);
+    // The template downstream is CCCCCC, so the primer's tail lies over GGGGGG.
+    expect(b[0]!.tail).toBe('GAATTC');
+    expect(b[0]!.mismatches).toBe(5);
+    expect(b[0]!.overhang).toBe(0);
+  });
+
+  it('matches across the origin of a circular template', () => {
+    const circular: DnaSequence = { ...template, seq: anneal + right + left, topology: 'circular' };
+    const primer = makePrimer('wrapping', left.slice(-6) + anneal);
+    const b = findBindings(circular, [primer]);
+    expect(b).toHaveLength(1);
+    // The match begins six bases before the origin and ends after it.
+    expect(b[0]).toMatchObject({ start: circular.seq.length - 6, end: 20, matchLength: 26, mismatches: 0 });
+  });
+
+  it('compares a mismatched tail across the origin too', () => {
+    const circular: DnaSequence = { ...template, seq: anneal + right + left, topology: 'circular' };
+    const b = findBindings(circular, [makePrimer('tailed', 'GAATTC' + anneal)]);
+    expect(b).toHaveLength(1);
+    // Before the origin the template reads AAAAAA, as on the linear version.
+    expect(b[0]).toMatchObject({ start: 0, tail: 'GAATTC', mismatches: 4, overhang: 0 });
+  });
+});
