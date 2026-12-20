@@ -1,3 +1,4 @@
+import {useMacMenu} from './ui/macMenu';
 import {usePreferences} from './ui/Settings';
 import {IconHints} from './ui/IconHints';
 import {RepositoryContext} from './ui/RepositoryContext';
@@ -336,6 +337,8 @@ export default function App() {
     [doc, item, store, saved, selectedText, copy, download, createPrimer, askBeforeDeleting],
   );
 
+  const macMenu=useMacMenu(menus);
+
   // Option changes event.key on macOS. Use physical keys for these aliases.
   useEffect(()=>{
     function option(e:KeyboardEvent){
@@ -617,18 +620,21 @@ export default function App() {
         if (rest.length > 0) await openFiles(rest);
       }}
     >
-      <header className="flex items-center gap-2 bg-navy py-1 text-white">
-        <span className="pl-3 text-[13px] font-semibold tracking-tight">Ligate</span>
-        <MenuBar menus={menus} />
-        <div className="flex shrink-0 gap-0.5 border-l border-white/20 pl-2">
-          {!note && <HistoryButtons/>}
-        </div>
+      <header className={macMenu?'flex shrink-0 items-center gap-2 border-b border-current/10 bg-current/3':
+        'flex items-center gap-2 bg-navy py-1 text-white'}>
+        {macMenu?<TabStrip compact/>:<>
+          <span className="pl-3 text-[13px] font-semibold tracking-tight">Ligate</span>
+          <MenuBar menus={menus} />
+        </>}
+        {!note&&<div className={'flex shrink-0 gap-0.5 pl-2 '+(macMenu?'':'border-l border-white/20')}>
+          <HistoryButtons/>
+        </div>}
         <ProjectLocation trigger={folderTrigger} onPath={setWorkspacePath}/>
       </header>
 
       <IconHints/>
       <CopyNotice/>
-      <TabStrip />
+      {!macMenu&&<TabStrip/>}
       {launcher && <Launcher anchor={launcher} groups={creationGroups()} close={()=>setLauncher(null)}/>}
       {bulk && <BulkImport initial={bulk} guide={guide} workspace={workspacePath} close={()=>{setBulk(null);setGuide(false);}}/>}
       {popup && <ActionMenu {...popup} close={()=>setPopup(null)}/>}
@@ -1224,12 +1230,12 @@ function ProteinBody({ protein }: { protein: ProteinSequence }) {
   return <ProteinView protein={protein} colored />;
 }
 
-function TabStrip() {
+function TabStrip({compact=false}:{compact?:boolean}) {
   const store = useStore();
   const open: Item[] = store.items().filter(item=>!store.closedTabs.includes(item.id));
   if (open.length === 0) return null;
   return (
-    <div className="flex shrink-0 items-end gap-0.5 overflow-x-auto whitespace-nowrap border-b border-current/10 bg-current/3 px-2 pt-1">
+    <div className={'flex items-end gap-0.5 overflow-x-auto whitespace-nowrap px-2 pt-1 '+(compact?'min-w-0 flex-1':'shrink-0 border-b border-current/10 bg-current/3')}>
       {open.map((d) => (
         <div
           key={d.id} data-record-tab={d.id}

@@ -13,6 +13,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "docx": "^9.18.0",
     "dompurify": "^3.5.2",
     "react": "^19.2.0",
