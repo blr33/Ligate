@@ -53,6 +53,7 @@ export interface CommandContext {
     designGuides: () => void;
     gibsonAssembly: () => void;
     goldenGateAssembly: () => void;
+    optimizeCodons: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -181,7 +182,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'tool.align', label: 'Align Sequencing Reads…', run: a.alignReads, enabled: doc },
         { id: 'tool.orf', label: 'Find Open Reading Frames…', run: a.findOrfs, enabled: doc },
         { id: 'tool.crispr', label: 'Design CRISPR Guides…', run: a.designGuides, enabled: doc },
-        { id: 'tool.codon', label: 'Codon Usage…', enabled: false },
+        { id: 'tool.codon', label: 'Optimise Codons…', run: a.optimizeCodons, enabled: doc },
         { id: 'tool.chromatogram', label: 'Import Chromatogram…', run: a.alignReads, enabled: doc, separatorBefore: true },
         { id: 'tool.batch', label: 'Batch Operations…', enabled: false },
         { id: 'tool.palette', label: 'Command Palette', shortcut: 'Mod+K', run: a.openPalette, separatorBefore: true },
