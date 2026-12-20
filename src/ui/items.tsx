@@ -3,6 +3,7 @@ import {
   AMINO_ACIDS, composition, extinctionCoefficient, hydrophobicFraction, isoelectricPoint,
   molecularWeight, normalizeProtein, RESIDUE_CLASS_COLORS, residueCount,
 } from '../core/protein';
+import { asForm, type SequenceForm } from '../core/edit';
 import { normalizeSeq, subsequence, translate } from '../core/sequence';
 import { findOrfs } from '../core/orf';
 import {
@@ -419,4 +420,131 @@ export function itemTypeLabel(item: Item): string {
   if (isProtein(item)) return 'Protein';
   if (isNotebook(item)) return 'Notebook entry';
   return MOLECULE_LABELS[moleculeOf(item as DnaSequence)];
+}
+
+/**
+ * Put bases into a sequence: paste them in as they are, or converted first.
+ * This is the one dialog behind Insert Bases, Replace Selection and Paste
+ * Special, because all three are the same edit with a different range.
+ */
+export function PasteBasesDialog({ mode, selection, onClose, onApply }: {
+  mode: 'insert' | 'replace';
+  selection: Selection | null;
+  onClose: () => void;
+  onApply: (bases: string, start: number, end: number) => void;
+}) {
+  const [text, setText] = useState('');
+  const [form, setForm] = useState<SequenceForm>('bases');
+  const [at, setAt] = useState(String((selection?.start ?? 0) + 1));
+
+  const bases = useMemo(() => asForm(normalizeSeq(text), form === 'protein' ? 'bases' : form), [text, form]);
+  const replacing = mode === 'replace' && selection !== null;
+  const position = Math.max(0, Math.min(Number(at) - 1 || 0, Number.MAX_SAFE_INTEGER));
+
+  return (
+    <Modal
+      title={replacing ? 'Replace selection' : 'Insert bases'}
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button
+            className={primaryButtonClass}
+            disabled={bases.length === 0}
+            onClick={() => {
+              if (replacing && selection) onApply(bases, selection.start, selection.end);
+              else onApply(bases, position, position);
+              onClose();
+            }}
+          >
+            {replacing ? 'Replace' : 'Insert'}
+          </button>
+        </>
+      }
+    >
+      <label className="mb-3 block">
+        <span className="mb-1 block opacity-65">Bases</span>
+        <textarea
+          className={`${inputClass} h-28 font-mono`}
+          aria-label="Bases to insert"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Paste a sequence here."
+        />
+      </label>
+      <label className="mb-3 block">
+        <span className="mb-1 block opacity-65">Treat what I pasted as</span>
+        <select className={inputClass} value={form} onChange={(e) => setForm(e.target.value as SequenceForm)}>
+          <option value="bases">DNA, as written</option>
+          <option value="reverseComplement">DNA, and insert its reverse complement</option>
+          <option value="complement">DNA, and insert its complement</option>
+          <option value="cdna">RNA, and insert the cDNA</option>
+        </select>
+      </label>
+      {!replacing && (
+        <label className="mb-3 block">
+          <span className="mb-1 block opacity-65">Insert before base</span>
+          <input className={inputClass} value={at} inputMode="numeric" onChange={(e) => setAt(e.target.value)} />
+        </label>
+      )}
+      <p className="opacity-65">
+        {bases.length === 0
+          ? 'Nothing to insert yet.'
+          : replacing && selection
+            ? `${formatBases(bases.length)} bases in place of bases ${selection.start + 1}\u2013${selection.end}.`
+            : `${formatBases(bases.length)} bases before base ${position + 1}.`}
+      </p>
+      {bases.length > 0 && (
+        <pre className="mt-1 max-h-24 overflow-auto rounded border border-current/10 bg-current/3 p-2 font-mono text-[11px] break-all whitespace-pre-wrap">
+          {bases}
+        </pre>
+      )}
+    </Modal>
+  );
+}
+
+/** Paste in whole sequences: FASTA, GenBank, or bare bases. */
+export function ImportDialog({ onClose, onImport }: {
+  onClose: () => void;
+  onImport: (name: string, text: string) => number;
+}) {
+  const [text, setText] = useState('');
+  const [name, setName] = useState('');
+
+  return (
+    <Modal
+      title="Import sequences"
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button
+            className={primaryButtonClass}
+            disabled={text.trim() === ''}
+            onClick={() => { onImport(name.trim() === '' ? 'Imported' : name.trim(), text); onClose(); }}
+          >
+            Import
+          </button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        Paste one or more sequences. FASTA and GenBank are read as they are; anything else is
+        taken as bare bases. You can also drop files onto the file list.
+      </p>
+      <label className="mb-3 block">
+        <span className="mb-1 block opacity-65">Name, if the text does not carry one</span>
+        <input className={inputClass} value={name} placeholder="Imported" onChange={(e) => setName(e.target.value)} />
+      </label>
+      <textarea
+        className={`${inputClass} h-48 font-mono`}
+        aria-label="Sequences to import"
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={'>my insert\nATGAGCAAAGGAGAAGAACTTTTC…'}
+      />
+    </Modal>
+  );
 }

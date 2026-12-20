@@ -27,6 +27,12 @@ export interface CommandContext {
   theme: 'light' | 'dark';
   actions: {
     newItem: () => void;
+    duplicateItem: () => void;
+    importSequences: () => void;
+    insertBases: () => void;
+    replaceSelection: () => void;
+    deleteSelection: () => void;
+    copyAs: (form: 'complement' | 'rna' | 'cdna') => void;
     newNotebookEntry: () => void;
     translateToProtein: () => void;
     openFile: () => void;
@@ -48,6 +54,9 @@ export interface CommandContext {
     addFeatureFromSelection: () => void;
     addPrimerFromSelection: () => void;
     designPrimers: () => void;
+    primerWizard: () => void;
+    importPrimers: () => void;
+    exportPrimers: () => void;
     detectFeatures: () => void;
     findOrfs: () => void;
     simulateGel: () => void;
@@ -79,6 +88,8 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'file.new', label: 'New…', shortcut: 'Mod+N', run: a.newItem },
         { id: 'file.newEntry', label: 'New Notebook Entry', shortcut: 'Mod+Shift+N', run: a.newNotebookEntry },
         { id: 'file.open', label: 'Open…', shortcut: 'Mod+O', run: a.openFile },
+        { id: 'file.import', label: 'Import Sequences…', run: a.importSequences },
+        { id: 'file.duplicate', label: 'Duplicate', run: a.duplicateItem, enabled: doc },
         { id: 'file.openRecent', label: 'Open Recent' },
         { id: 'file.close', label: 'Close Tab', shortcut: 'Mod+W', run: a.closeTab, enabled: doc, separatorBefore: true },
         { id: 'file.save', label: 'Save', shortcut: 'Mod+S', enabled: false },
@@ -96,10 +107,12 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'edit.redo', label: 'Redo', shortcut: 'Mod+Shift+Z', enabled: false },
         { id: 'edit.cut', label: 'Cut', shortcut: 'Mod+X', enabled: false, separatorBefore: true },
         { id: 'edit.copy', label: 'Copy', shortcut: 'Mod+C', run: a.copySelection, enabled: sel },
-        { id: 'edit.paste', label: 'Paste', shortcut: 'Mod+V', enabled: false },
+        { id: 'edit.paste', label: 'Paste Special…', shortcut: 'Mod+V', run: a.replaceSelection, enabled: doc },
         { id: 'edit.copyRevComp', label: 'Copy Reverse Complement', run: a.copyReverseComplement, enabled: sel, separatorBefore: true },
+        { id: 'edit.copyComplement', label: 'Copy Complement', run: () => a.copyAs('complement'), enabled: sel },
         { id: 'edit.copyTranslation', label: 'Copy Translation', run: a.copyTranslation, enabled: sel },
-        { id: 'edit.copyAsRna', label: 'Copy as RNA', enabled: false },
+        { id: 'edit.copyAsRna', label: 'Copy as RNA', run: () => a.copyAs('rna'), enabled: sel },
+        { id: 'edit.copyAsCdna', label: 'Copy as cDNA', run: () => a.copyAs('cdna'), enabled: sel },
         { id: 'edit.find', label: 'Find…', shortcut: 'Mod+F', enabled: false, separatorBefore: true },
         { id: 'edit.selectAll', label: 'Select All', shortcut: 'Mod+A', run: a.selectAll, enabled: doc },
         { id: 'edit.preferences', label: 'Preferences…', shortcut: 'Mod+,', enabled: false, separatorBefore: true },
@@ -128,9 +141,9 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'seq.reverseComplement', label: 'Reverse Complement', run: a.reverseComplement, enabled: doc },
         { id: 'seq.setOrigin', label: 'Set Origin Here', run: a.setOrigin, enabled: sel && ctx.isCircular },
         { id: 'seq.topology', label: ctx.isCircular ? 'Make Linear' : 'Make Circular', run: a.toggleTopology, enabled: doc },
-        { id: 'seq.insert', label: 'Insert Bases…', enabled: false, separatorBefore: true },
-        { id: 'seq.delete', label: 'Delete Selected Bases', enabled: false },
-        { id: 'seq.replace', label: 'Replace Selection…', enabled: false },
+        { id: 'seq.insert', label: 'Insert Bases…', run: a.insertBases, enabled: doc, separatorBefore: true },
+        { id: 'seq.delete', label: 'Delete Selected Bases', run: a.deleteSelection, enabled: sel },
+        { id: 'seq.replace', label: 'Replace Selection…', run: a.replaceSelection, enabled: sel },
         { id: 'seq.translate', label: 'Translate Selection', run: a.copyTranslation, enabled: sel, separatorBefore: true },
         { id: 'seq.toProtein', label: 'Translate to Protein…', run: a.translateToProtein, enabled: doc },
         { id: 'seq.statistics', label: 'Sequence Statistics', enabled: false },
@@ -162,10 +175,12 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       items: [
         { id: 'prim.add', label: 'Add Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
         { id: 'prim.design', label: 'Design Primers…', run: a.designPrimers, enabled: doc },
+        { id: 'prim.wizard', label: 'Primer Wizard…', run: a.primerWizard, enabled: doc },
         { id: 'prim.delete', label: 'Delete Primer', enabled: false },
         { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setView('primers'), enabled: doc, separatorBefore: true },
         { id: 'prim.tmSettings', label: 'Melting Temperature Settings…', enabled: false },
-        { id: 'prim.exportOrder', label: 'Export Order List…', enabled: false, separatorBefore: true },
+        { id: 'prim.repository', label: 'Import Primers…', run: a.importPrimers, separatorBefore: true },
+        { id: 'prim.exportOrder', label: 'Export Order List…', run: a.exportPrimers },
       ],
     },
     {

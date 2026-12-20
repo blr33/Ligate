@@ -5,6 +5,7 @@ import { parseFasta } from '../core/fasta';
 import { parseGenBank } from '../core/genbank';
 import type { MultipleAlignment } from '../core/msa';
 import type { DnaSequence, Item, MoleculeType, NotebookEntry, Feature, Primer, ProteinSequence, Strand } from '../core/types';
+import { deleteRange, duplicate, replaceRange } from '../core/edit';
 import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology } from '../core/sequence';
 
 /** Roughly 50 MB of sequence text, far beyond any ordinary plasmid file. */
@@ -52,6 +53,8 @@ interface AppState {
   theme: Theme;
   paletteOpen: boolean;
   statusMessage: string | null;
+  /** The primer repository: oligos kept outside any one sequence. */
+  oligos: Primer[];
   /** Folders in the file manager, and what is in them. */
   folders: Folder[];
   /** Item id to folder id. An item that is not in the map sits at the root. */
@@ -93,6 +96,8 @@ interface AppState {
   toggleTheme: () => void;
   setPaletteOpen: (open: boolean) => void;
   say: (message: string | null) => void;
+  addOligos: (primers: Primer[]) => void;
+  removeOligo: (id: string) => void;
   createFolder: (name: string, parentId?: string | null) => Folder;
   renameFolder: (id: string, name: string) => void;
   removeFolder: (id: string) => void;
@@ -103,6 +108,9 @@ interface AppState {
   setActiveAlignment: (id: string | null) => void;
   describeRun: (id: string, name: string, runAt: string | undefined) => void;
 
+  replaceBases: (start: number, end: number, bases: string) => void;
+  deleteSelection: () => void;
+  duplicateActive: () => void;
   reverseComplementActive: () => void;
   setOriginHere: () => void;
   toggleTopology: () => void;
@@ -130,6 +138,7 @@ export const useStore = create<AppState>((set, get) => ({
   statusMessage: null,
   alignments: [],
   activeAlignmentId: null,
+  oligos: [],
   folders: [],
   folderOf: {},
   collapsed: [],
@@ -317,6 +326,16 @@ export const useStore = create<AppState>((set, get) => ({
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   say: (message) => set({ statusMessage: message }),
 
+  addOligos: (primers) =>
+    set((s) => {
+      // The same oligo ordered twice is one oligo, so match on the bases.
+      const have = new Set(s.oligos.map((o) => o.sequence));
+      const fresh = primers.filter((p) => !have.has(p.sequence));
+      return { oligos: [...s.oligos, ...fresh] };
+    }),
+
+  removeOligo: (id) => set((s) => ({ oligos: s.oligos.filter((o) => o.id !== id) })),
+
   createFolder: (name, parentId = null) => {
     const folder: Folder = { id: newId('folder'), name, parentId };
     set((s) => ({ folders: [...s.folders, folder] }));
@@ -380,6 +399,39 @@ export const useStore = create<AppState>((set, get) => ({
       alignments: state.alignments.map((a) =>
         a.id === id ? { ...a, name, ...(runAt === undefined || runAt === '' ? { runAt: undefined } : { runAt }) } : a),
     })),
+
+  replaceBases: (start, end, bases) => {
+    const doc = get().active();
+    if (!doc) return;
+    get().update(doc.id, (d) => replaceRange(d, start, end, bases));
+    get().select(null);
+    get().say(start === end
+      ? `Inserted ${bases.length} bases at ${start + 1}.`
+      : `Replaced bases ${start + 1}\u2013${end}.`);
+  },
+
+  deleteSelection: () => {
+    const doc = get().active();
+    const selection = get().selection;
+    if (!doc || !selection) return;
+    const removed = selection.end - selection.start;
+    get().update(doc.id, (d) => deleteRange(d, selection.start, selection.end));
+    get().select(null);
+    get().say(`Deleted ${removed} bases.`);
+  },
+
+  duplicateActive: () => {
+    const doc = get().active();
+    if (!doc) return;
+    const copy = duplicate(doc, `${doc.name} copy`);
+    set((s) => ({
+      documents: [...s.documents, copy],
+      activeId: copy.id,
+      selection: null,
+      folderOf: s.folderOf[doc.id] === undefined ? s.folderOf : { ...s.folderOf, [copy.id]: s.folderOf[doc.id] as string },
+    }));
+    get().say(`Copied ${doc.name}.`);
+  },
 
   reverseComplementActive: () => {
     const doc = get().active();

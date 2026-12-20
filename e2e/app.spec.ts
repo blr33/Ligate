@@ -393,3 +393,27 @@ test('translates a plasmid into a protein of its own', async ({ page }) => {
   await expect(sidebar.getByText('translated from')).toBeVisible();
   await expect(sidebar.getByRole('button', { name: 'pDemo protein' })).toBeVisible();
 });
+
+test('walks the primer wizard and keeps the pair in the repository', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Primers' }).click();
+  await page.getByRole('menuitem', { name: 'Primer Wizard…' }).click();
+  await expect(page.getByRole('dialog', { name: /What to amplify/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByLabel('Restriction site').first().selectOption('EcoRI');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('cell', { name: /GAATTC/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Save both primers' }).click();
+  await expect(page.getByRole('cell', { name: 'pDemo_F' }).first()).toBeVisible();
+  await expect(page.getByText('Primer repository')).toBeVisible();
+  await expect(page.getByText('2 kept')).toBeVisible();
+});
+
+test('imports primers pasted from a spreadsheet', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Primers' }).click();
+  await page.getByRole('menuitem', { name: 'Import Primers…' }).click();
+  await page.getByLabel('Primer table').fill('Name\tSequence\nM13 fwd\tGTAAAACGACGGCCAGT\nMCS fwd\tGAATTCGAGCTCGGTACCCGG');
+  await expect(page.getByText(/Reading names from Name/)).toBeVisible();
+  await page.getByRole('button', { name: 'Import 2 primers' }).click();
+  await expect(page.getByText('2 kept')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'M13 fwd', exact: true })).toBeVisible();
+});

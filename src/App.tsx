@@ -19,12 +19,18 @@ import {
   RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
 import { newId } from './core/sequence';
-import { CompositionView, NewItemDialog, NotebookView, ProteinView, TranslateDialog } from './ui/items';
+import {
+  CompositionView, ImportDialog, NewItemDialog, NotebookView, PasteBasesDialog, ProteinView, TranslateDialog,
+} from './ui/items';
+import { asForm, SEQUENCE_FORM_LABELS } from './core/edit';
+import { oligosToCsv } from './core/oligos';
+import { ImportOligosDialog, PrimerLibrary, PrimerWizard } from './ui/primers';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
   | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
-  | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | 'new' | 'translate' | null;
+  | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | 'new' | 'translate' | 'insert'
+  | 'replace' | 'import' | 'wizard' | 'oligos' | null;
 
 const VIEW_LABELS: Record<ViewTab, string> = {
   map: 'Map',
@@ -97,6 +103,12 @@ export default function App() {
         theme: store.theme,
         actions: {
           newItem: () => setDialog('new'),
+          duplicateItem: store.duplicateActive,
+          importSequences: () => setDialog('import'),
+          insertBases: () => setDialog('insert'),
+          replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
+          deleteSelection: store.deleteSelection,
+          copyAs: (form) => copy(selectedText === '' ? '' : asForm(selectedText, form), SEQUENCE_FORM_LABELS[form].toLowerCase()),
           newNotebookEntry: () => store.createNote('Untitled entry'),
           translateToProtein: () => setDialog('translate'),
           openFile: () => fileInput.current?.click(),
@@ -118,6 +130,9 @@ export default function App() {
           addFeatureFromSelection: () => setDialog('feature'),
           addPrimerFromSelection: () => setDialog('primer'),
           designPrimers: () => setDialog('design'),
+          primerWizard: () => setDialog('wizard'),
+          importPrimers: () => setDialog('oligos'),
+          exportPrimers: () => download(oligosToCsv(store.oligos), 'primers.csv'),
           detectFeatures: () => setDialog('detect'),
           findOrfs: () => setDialog('orfs'),
           simulateGel: () => setDialog('gel'),
@@ -166,7 +181,18 @@ export default function App() {
   }, [store, filter]);
 
   return (
-    <div className="flex h-full flex-col bg-white text-navy dark:bg-[#0f1628] dark:text-slate-100">
+    <div
+      className="flex h-full flex-col bg-white text-navy dark:bg-[#0f1628] dark:text-slate-100"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+      onDrop={async (e) => {
+        const files = [...e.dataTransfer.files];
+        if (files.length === 0) return;
+        e.preventDefault();
+        let opened = 0;
+        for (const file of files) opened += store.openFromText(file.name, await file.text());
+        store.say(`Opened ${opened} sequence${opened === 1 ? '' : 's'} from ${files.length} file${files.length === 1 ? '' : 's'}.`);
+      }}
+    >
       <header className="flex items-center gap-2 bg-navy py-1 text-white">
         <span className="pl-3 text-[13px] font-semibold tracking-tight">Ligate</span>
         <MenuBar menus={menus} />
@@ -223,7 +249,16 @@ export default function App() {
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-hidden">
-            {item ? <Body item={item} onDesignPrimers={() => setDialog('design')} /> : <StartScreen onNew={() => setDialog('new')} />}
+            {item ? (
+              <Body
+                item={item}
+                onDesignPrimers={() => setDialog('wizard')}
+                onImportPrimers={() => setDialog('oligos')}
+                onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
+              />
+            ) : (
+              <StartScreen onNew={() => setDialog('new')} />
+            )}
           </div>
 
           <nav className="flex items-center gap-1 border-t border-current/10 px-2 py-1">
@@ -412,6 +447,47 @@ export default function App() {
           }}
         />
       )}
+      {(dialog === 'insert' || dialog === 'replace') && doc && (
+        <PasteBasesDialog
+          mode={dialog === 'replace' ? 'replace' : 'insert'}
+          selection={store.selection}
+          onClose={() => setDialog(null)}
+          onApply={(bases, start, end) => store.replaceBases(start, end, bases)}
+        />
+      )}
+      {dialog === 'import' && (
+        <ImportDialog
+          onClose={() => setDialog(null)}
+          onImport={(name, text) => {
+            const opened = store.openFromText(name, text);
+            store.say(`Imported ${opened} sequence${opened === 1 ? '' : 's'}.`);
+            return opened;
+          }}
+        />
+      )}
+      {dialog === 'wizard' && doc && (
+        <PrimerWizard
+          doc={doc}
+          selection={store.selection}
+          onClose={() => setDialog(null)}
+          onAdd={(primers, alsoToLibrary) => {
+            for (const p of primers) store.addPrimer(p);
+            if (alsoToLibrary) store.addOligos(primers.map((p) => ({ ...p, id: newId('oligo') })));
+            store.setView('primers');
+            store.say(`Added ${primers.length} primers${alsoToLibrary ? ', and kept them in the repository' : ''}.`);
+          }}
+        />
+      )}
+      {dialog === 'oligos' && (
+        <ImportOligosDialog
+          onClose={() => setDialog(null)}
+          onImport={(primers) => {
+            store.addOligos(primers);
+            store.setView('primers');
+            store.say(`Imported ${primers.length} primer${primers.length === 1 ? '' : 's'}.`);
+          }}
+        />
+      )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog
           current={store.enzymeSet}
@@ -438,7 +514,12 @@ export default function App() {
   );
 }
 
-function Body({ item, onDesignPrimers }: { item: Item; onDesignPrimers: () => void }) {
+function Body({ item, onDesignPrimers, onImportPrimers, onExportPrimers }: {
+  item: Item;
+  onDesignPrimers: () => void;
+  onImportPrimers: () => void;
+  onExportPrimers: () => void;
+}) {
   const store = useStore();
   const cutSites = store.cutSites();
 
@@ -490,7 +571,23 @@ function Body({ item, onDesignPrimers }: { item: Item; onDesignPrimers: () => vo
     case 'features':
       return <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />;
     case 'primers':
-      return <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} onDesign={onDesignPrimers} />;
+      return (
+        <div className="h-full overflow-auto">
+          <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} onDesign={onDesignPrimers} />
+          <PrimerLibrary
+            doc={doc}
+            oligos={store.oligos}
+            onAddToDocument={(primer) => {
+              store.addPrimer({ name: primer.name, sequence: primer.sequence, ...(primer.notes ? { notes: primer.notes } : {}) });
+              store.say(`Added ${primer.name} to ${doc.name}.`);
+            }}
+            onRemove={store.removeOligo}
+            onImport={onImportPrimers}
+            onExport={onExportPrimers}
+            onSelect={store.select}
+          />
+        </div>
+      );
     case 'alignments':
       return (
         <AlignmentView
