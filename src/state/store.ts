@@ -4,14 +4,30 @@ import { COMMON_ENZYMES, findCutSites } from '../core/enzymes';
 import { parseFasta } from '../core/fasta';
 import { parseGenBank } from '../core/genbank';
 import type { MultipleAlignment } from '../core/msa';
-import type { DnaSequence, Feature, Primer, Strand } from '../core/types';
+import type { DnaSequence, Item, MoleculeType, NotebookEntry, Feature, Primer, ProteinSequence, Strand } from '../core/types';
 import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology } from '../core/sequence';
 
 /** Roughly 50 MB of sequence text, far beyond any ordinary plasmid file. */
 const MAX_FILE_CHARACTERS = 50_000_000;
 
-export type ViewTab = 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'alignments' | 'history';
+export type ViewTab =
+  | 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'alignments' | 'history'
+  | 'protein' | 'composition' | 'entry';
+
+/** Which views each kind of item offers, in the order they are shown. */
+export const VIEWS_BY_KIND = {
+  dna: ['map', 'sequence', 'enzymes', 'features', 'primers', 'alignments', 'history'],
+  protein: ['protein', 'composition', 'features', 'history'],
+  notebook: ['entry'],
+} as const satisfies Record<string, readonly ViewTab[]>;
 export type Theme = 'light' | 'dark';
+
+/** A folder in the file manager. Folders can hold folders. */
+export interface Folder {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
 
 export interface Selection {
   start: number;
@@ -21,6 +37,10 @@ export interface Selection {
 
 interface AppState {
   documents: DnaSequence[];
+  /** Protein items, kept apart from DNA so that DNA code stays DNA code. */
+  proteins: ProteinSequence[];
+  /** Notebook entries. */
+  notes: NotebookEntry[];
   activeId: string | null;
   view: ViewTab;
   selection: Selection | null;
@@ -32,14 +52,30 @@ interface AppState {
   theme: Theme;
   paletteOpen: boolean;
   statusMessage: string | null;
+  /** Folders in the file manager, and what is in them. */
+  folders: Folder[];
+  /** Item id to folder id. An item that is not in the map sits at the root. */
+  folderOf: Record<string, string>;
+  /** Folders the person has collapsed. */
+  collapsed: string[];
   /** Saved alignments, newest first. They outlive the dialog that made them. */
   alignments: MultipleAlignment[];
   activeAlignmentId: string | null;
 
   active: () => DnaSequence | null;
+  activeItem: () => Item | null;
+  activeProtein: () => ProteinSequence | null;
+  activeNote: () => NotebookEntry | null;
+  items: () => Item[];
   cutSites: () => CutSite[];
 
   openDocument: (doc: DnaSequence) => void;
+  createSequence: (name: string, molecule: MoleculeType, seq?: string) => DnaSequence;
+  createProtein: (protein: Omit<ProteinSequence, 'id' | 'kind' | 'features' | 'history'> & Partial<Pick<ProteinSequence, 'features' | 'history'>>) => ProteinSequence;
+  createNote: (name: string, body?: string, links?: string[]) => NotebookEntry;
+  updateProtein: (id: string, change: (p: ProteinSequence) => ProteinSequence) => void;
+  updateNote: (id: string, change: (n: NotebookEntry) => NotebookEntry) => void;
+  closeItem: (id: string) => void;
   openFromText: (name: string, text: string) => number;
   closeDocument: (id: string) => void;
   setActive: (id: string) => void;
@@ -57,6 +93,11 @@ interface AppState {
   toggleTheme: () => void;
   setPaletteOpen: (open: boolean) => void;
   say: (message: string | null) => void;
+  createFolder: (name: string, parentId?: string | null) => Folder;
+  renameFolder: (id: string, name: string) => void;
+  removeFolder: (id: string) => void;
+  moveItem: (itemId: string, folderId: string | null) => void;
+  toggleFolder: (id: string) => void;
   addAlignment: (alignment: MultipleAlignment) => void;
   removeAlignment: (id: string) => void;
   setActiveAlignment: (id: string | null) => void;
@@ -67,8 +108,16 @@ interface AppState {
   toggleTopology: () => void;
 }
 
+/** A new item lands beside the one it was made from, which is usually where it belongs. */
+function inheritFolder(state: { activeId: string | null; folderOf: Record<string, string> }, id: string): Record<string, string> {
+  const where = state.activeId === null ? undefined : state.folderOf[state.activeId];
+  return where === undefined ? state.folderOf : { ...state.folderOf, [id]: where };
+}
+
 export const useStore = create<AppState>((set, get) => ({
   documents: [],
+  proteins: [],
+  notes: [],
   activeId: null,
   view: 'map',
   selection: null,
@@ -81,10 +130,33 @@ export const useStore = create<AppState>((set, get) => ({
   statusMessage: null,
   alignments: [],
   activeAlignmentId: null,
+  folders: [],
+  folderOf: {},
+  collapsed: [],
 
   active: () => {
     const { documents, activeId } = get();
     return documents.find((d) => d.id === activeId) ?? null;
+  },
+
+  items: () => {
+    const { documents, proteins, notes } = get();
+    return [...documents, ...proteins, ...notes];
+  },
+
+  activeItem: () => {
+    const { activeId } = get();
+    return get().items().find((i) => i.id === activeId) ?? null;
+  },
+
+  activeProtein: () => {
+    const { proteins, activeId } = get();
+    return proteins.find((p) => p.id === activeId) ?? null;
+  },
+
+  activeNote: () => {
+    const { notes, activeId } = get();
+    return notes.find((n) => n.id === activeId) ?? null;
   },
 
   cutSites: () => {
@@ -113,16 +185,100 @@ export const useStore = create<AppState>((set, get) => ({
     return docs.length;
   },
 
+  createSequence: (name, molecule, seq = '') => {
+    const doc: DnaSequence = {
+      ...emptySequence(name),
+      id: newId('seq'),
+      seq,
+      molecule,
+      topology: molecule === 'plasmid' ? 'circular' : 'linear',
+      history: [{
+        id: newId('step'),
+        kind: 'created',
+        description: `Created as ${molecule === 'plasmid' ? 'a plasmid' : molecule === 'oligo' ? 'an oligo' : 'linear DNA'}.`,
+        at: new Date().toISOString(),
+      }],
+    };
+    set((s) => ({
+      documents: [...s.documents, doc], activeId: doc.id, selection: null, view: 'map',
+      folderOf: inheritFolder(s, doc.id),
+    }));
+    return doc;
+  },
+
+  createProtein: (protein) => {
+    const made: ProteinSequence = {
+      features: [],
+      history: [],
+      ...protein,
+      id: newId('prot'),
+      kind: 'protein',
+    };
+    set((s) => ({
+      proteins: [...s.proteins, made], activeId: made.id, selection: null, view: 'protein',
+      folderOf: inheritFolder(s, made.id),
+    }));
+    return made;
+  },
+
+  createNote: (name, body = '', links = []) => {
+    const now = new Date().toISOString();
+    const entry: NotebookEntry = { id: newId('note'), kind: 'notebook', name, body, links, createdAt: now, updatedAt: now };
+    set((s) => ({
+      notes: [...s.notes, entry], activeId: entry.id, selection: null, view: 'entry',
+      folderOf: inheritFolder(s, entry.id),
+    }));
+    return entry;
+  },
+
+  updateProtein: (id, change) =>
+    set((s) => ({ proteins: s.proteins.map((p) => (p.id === id ? change(p) : p)) })),
+
+  updateNote: (id, change) =>
+    set((s) => ({
+      notes: s.notes.map((n) => (n.id === id ? { ...change(n), updatedAt: new Date().toISOString() } : n)),
+    })),
+
+  closeItem: (id) => {
+    const state = get();
+    if (state.proteins.some((p) => p.id === id) || state.notes.some((n) => n.id === id)) {
+      set((s) => {
+        const proteins = s.proteins.filter((p) => p.id !== id);
+        const notes = s.notes.filter((n) => n.id !== id);
+        const left: Item[] = [...s.documents, ...proteins, ...notes];
+        return {
+          proteins,
+          notes,
+          activeId: s.activeId === id ? left[left.length - 1]?.id ?? null : s.activeId,
+        };
+      });
+      return;
+    }
+    state.closeDocument(id);
+  },
+
   closeDocument: (id) =>
     set((s) => {
       const documents = s.documents.filter((d) => d.id !== id);
+      const left: Item[] = [...documents, ...s.proteins, ...s.notes];
       return {
         documents,
-        activeId: s.activeId === id ? documents[documents.length - 1]?.id ?? null : s.activeId,
+        activeId: s.activeId === id ? left[left.length - 1]?.id ?? null : s.activeId,
       };
     }),
 
-  setActive: (id) => set({ activeId: id, selection: null }),
+  setActive: (id) =>
+    set((s) => {
+      // Each kind of item has its own views, so landing on one that does not
+      // exist for this item would show nothing at all.
+      const kind: keyof typeof VIEWS_BY_KIND = s.proteins.some((p) => p.id === id)
+        ? 'protein'
+        : s.notes.some((n) => n.id === id)
+          ? 'notebook'
+          : 'dna';
+      const views: readonly ViewTab[] = VIEWS_BY_KIND[kind];
+      return { activeId: id, selection: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
+    }),
   setView: (view) => set({ view }),
   select: (selection) => set({ selection }),
 
@@ -160,6 +316,46 @@ export const useStore = create<AppState>((set, get) => ({
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   say: (message) => set({ statusMessage: message }),
+
+  createFolder: (name, parentId = null) => {
+    const folder: Folder = { id: newId('folder'), name, parentId };
+    set((s) => ({ folders: [...s.folders, folder] }));
+    return folder;
+  },
+
+  renameFolder: (id, name) =>
+    set((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, name } : f)) })),
+
+  removeFolder: (id) =>
+    set((s) => {
+      // Anything inside moves up to where the folder was, rather than vanishing.
+      const folder = s.folders.find((f) => f.id === id);
+      const parentId = folder?.parentId ?? null;
+      const folderOf = { ...s.folderOf };
+      for (const [itemId, where] of Object.entries(folderOf)) {
+        if (where === id) {
+          if (parentId === null) delete folderOf[itemId];
+          else folderOf[itemId] = parentId;
+        }
+      }
+      return {
+        folders: s.folders.filter((f) => f.id !== id).map((f) => (f.parentId === id ? { ...f, parentId } : f)),
+        folderOf,
+      };
+    }),
+
+  moveItem: (itemId, folderId) =>
+    set((s) => {
+      const folderOf = { ...s.folderOf };
+      if (folderId === null) delete folderOf[itemId];
+      else folderOf[itemId] = folderId;
+      return { folderOf };
+    }),
+
+  toggleFolder: (id) =>
+    set((s) => ({
+      collapsed: s.collapsed.includes(id) ? s.collapsed.filter((c) => c !== id) : [...s.collapsed, id],
+    })),
 
   addAlignment: (alignment) =>
     set((state) => ({

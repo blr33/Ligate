@@ -26,7 +26,9 @@ export interface CommandContext {
   showFrames: boolean;
   theme: 'light' | 'dark';
   actions: {
-    newSequence: () => void;
+    newItem: () => void;
+    newNotebookEntry: () => void;
+    translateToProtein: () => void;
     openFile: () => void;
     closeTab: () => void;
     exportFasta: () => void;
@@ -74,7 +76,8 @@ export function buildMenus(ctx: CommandContext): Menu[] {
     {
       title: 'File',
       items: [
-        { id: 'file.new', label: 'New DNA File', shortcut: 'Mod+N', run: a.newSequence },
+        { id: 'file.new', label: 'New…', shortcut: 'Mod+N', run: a.newItem },
+        { id: 'file.newEntry', label: 'New Notebook Entry', shortcut: 'Mod+Shift+N', run: a.newNotebookEntry },
         { id: 'file.open', label: 'Open…', shortcut: 'Mod+O', run: a.openFile },
         { id: 'file.openRecent', label: 'Open Recent' },
         { id: 'file.close', label: 'Close Tab', shortcut: 'Mod+W', run: a.closeTab, enabled: doc, separatorBefore: true },
@@ -129,6 +132,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'seq.delete', label: 'Delete Selected Bases', enabled: false },
         { id: 'seq.replace', label: 'Replace Selection…', enabled: false },
         { id: 'seq.translate', label: 'Translate Selection', run: a.copyTranslation, enabled: sel, separatorBefore: true },
+        { id: 'seq.toProtein', label: 'Translate to Protein…', run: a.translateToProtein, enabled: doc },
         { id: 'seq.statistics', label: 'Sequence Statistics', enabled: false },
       ],
     },

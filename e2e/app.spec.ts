@@ -9,7 +9,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('opens the example plasmid and draws its map', async ({ page }) => {
-  await expect(page.getByText('1,078 bp', { exact: true })).toBeVisible();
+  const map = page.getByRole('img', { name: /Circular map/ });
+  await expect(map.getByText('1,078 bp', { exact: true })).toBeVisible();
   await expect(page.getByText('AmpR', { exact: true })).toBeVisible();
 });
 
@@ -360,4 +361,35 @@ test('aligns several sequences to each other', async ({ page }) => {
   await expect(page.getByText(/2 sequences, aligned to each other/)).toBeVisible();
   // The six missing bases show as a run of gaps, in red.
   await expect(page.locator('.text-coral').filter({ hasText: '------' }).first()).toBeVisible();
+});
+
+test('creates a notebook entry and a protein from the New dialog', async ({ page }) => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: /Notebook entry/ }).click();
+  await page.getByLabel('Name').fill('Day 1 digest');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByLabel('Entry title')).toHaveValue('Day 1 digest');
+  await page.getByLabel('Entry text').fill('Cut pDemo with EcoRI.');
+
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: /^Protein/ }).click();
+  await page.getByLabel('Name').fill('Test protein');
+  await page.getByLabel('Residues (optional)').fill('MKWVTFISLLW');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByText('Residues')).toBeVisible();
+  await expect(page.getByText('11', { exact: true })).toBeVisible();
+});
+
+test('translates a plasmid into a protein of its own', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Sequence' }).click();
+  await page.getByRole('menuitem', { name: 'Translate to Protein…' }).click();
+  await page.getByRole('button', { name: 'Create protein' }).click();
+  await expect(page.getByText(/Translated from pDemo/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Composition' })).toBeVisible();
+
+  // The new protein sits in the file manager under the plasmid it came from,
+  // in the same folder, with the dependency spelled out.
+  const sidebar = page.getByRole('complementary');
+  await expect(sidebar.getByText('translated from')).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'pDemo protein' })).toBeVisible();
 });

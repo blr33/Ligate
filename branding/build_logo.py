@@ -5,7 +5,7 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.boundsPen import BoundsPen
 OUT = sys.argv[1]
 NAVY, CORAL, AMBER, TEAL, WHITE = "#16213E", "#FF6B57", "#FFB627", "#22C3A6", "#FFFFFF"
-C, R, W = 256, 148, 46   # ring centre, radius, stroke width
+C, R, W = 256, 150, 34   # ring centre, radius, stroke width
 
 def pt(a, r=R):  # angle in degrees, 0 = 12 o'clock, clockwise
     t = math.radians(a - 90); return C + r*math.cos(t), C + r*math.sin(t)
@@ -15,21 +15,35 @@ def arc(a0, a1, color, r=R, w=W):
     return (f'<path d="M{x0:.1f} {y0:.1f} A{r} {r} 0 {large} 1 {x1:.1f} {y1:.1f}" fill="none" '
             f'stroke="{color}" stroke-width="{w}"/>')
 
-SW, GAP = 21, 6                      # strand width, gap between the two strands
-RO, RI = R + (SW+GAP)/2, R - (SW+GAP)/2   # outer (top) and inner (bottom) strand radii
+SILVER = "#E2E6ED"           # the tile behind the plasmid
+
+
+def arrow_arc(a0, a1, r, w, head, flare, color):
+    """
+    One closed path for a feature arrow on a circular map, drawn the way
+    Benchling and published plasmid maps draw them: a band of constant width
+    from a0 to a1, ending in a triangular head whose base flares a little
+    wider than the band and whose tip sits on the centre line of the band.
+    Angles run clockwise, 0 at 12 o'clock.
+    """
+    neck = a1 - head
+    ro, ri = r + w / 2, r - w / 2
+    big = 1 if (neck - a0) % 360 > 180 else 0
+    p = lambda a, rr: "%.1f %.1f" % pt(a, rr)
+    return (
+        f'<path d="M{p(a0, ro)} '
+        f'A{ro} {ro} 0 {big} 1 {p(neck, ro)} '
+        f'L{p(neck, r + flare)} L{p(a1, r)} L{p(neck, r - flare)} '
+        f'L{p(neck, ri)} '
+        f'A{ri} {ri} 0 {big} 0 {p(a0, ri)} Z" fill="{color}"/>'
+    )
+
 
 def mark(x0=0, y0=0, s=1.0):
+    """A navy plasmid on a silver tile: one feature arrow round a ring."""
     g = [f'<g transform="translate({x0} {y0}) scale({s})">',
-         f'<rect width="512" height="512" rx="116" fill="{NAVY}"/>']
-    # backbone: outer strand stops at 346 deg, inner strand runs on to 358 deg; the
-    # outer starts at 2 deg, the inner at 14 deg -> a staggered "sticky end" at 12 o'clock
-    g += [arc(2, 346, TEAL, RO, SW), arc(14, 358, TEAL, RI, SW)]
-    # features painted across both strands
-    for a0, a1, c in [(40, 140, CORAL), (205, 250, AMBER)]:
-        g += [arc(a0, a1, c, RO, SW), arc(a0, a1, c, RI, SW)]
-    # coral arrowhead (feature direction, clockwise)
-    o = pt(140, R + W/2 + 14); i = pt(140, R - W/2 - 14); tip = pt(156, R)
-    g.append(f'<path d="M{o[0]:.1f} {o[1]:.1f} L{tip[0]:.1f} {tip[1]:.1f} L{i[0]:.1f} {i[1]:.1f} Z" fill="{CORAL}"/>')
+         f'<rect width="512" height="512" rx="116" fill="{SILVER}"/>']
+    g.append(arrow_arc(44, 352, R, W, head=26, flare=W * 0.92, color=NAVY))
     g.append('</g>')
     return "\n".join(g)
 
@@ -47,10 +61,13 @@ def word(text, x, baseline, size, fill):
 
 open(f"{OUT}/ligate-icon.svg","w").write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">\n{mark()}\n</svg>\n')
 
-# Two lockups: a navy wordmark for light backgrounds and a white one for dark.
-# The tile is the same in both, because it carries its own navy background.
-for suffix, ink in (("", NAVY), ("-dark", WHITE)):
+# Both lockups now sit on a navy card with white lettering, so the wordmark
+# reads the same against GitHub's light and dark page backgrounds. The suffixed
+# file is kept so existing links to it keep working.
+for suffix, ink in (("", WHITE), ("-dark", WHITE)):
     p, idot, end = word("lıgate", 150, 92, 84, ink)
+    width = int(end) + 24
     open(f"{OUT}/ligate-logo{suffix}.svg", "w").write(
-      f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {int(end)+24} 128" width="{int(end)+24}" height="128">\n'
+      f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 128" width="{width}" height="128">\n'
+      f'<rect width="{width}" height="128" rx="26" fill="{NAVY}"/>\n'
       f'{mark(8,8,112/512)}\n{p}\n<circle cx="{idot:.1f}" cy="{92-84*0.70:.1f}" r="{84*0.075:.1f}" fill="{CORAL}"/>\n</svg>\n')

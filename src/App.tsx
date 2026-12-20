@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
 import { reverseComplement, subsequence, translate } from './core/sequence';
-import type { DnaSequence, Feature } from './core/types';
-import { useStore, type ViewTab } from './state/store';
+import { isNotebook, isProtein, type DnaSequence, type Feature, type Item, type ProteinSequence } from './core/types';
+import { useStore, VIEWS_BY_KIND, type ViewTab } from './state/store';
 import AlignmentView from './ui/AlignmentView';
 import CommandPalette from './ui/CommandPalette';
 import MenuBar from './ui/MenuBar';
 import PlasmidMap from './ui/PlasmidMap';
+import FileTree from './ui/FileTree';
 import SequenceView from './ui/SequenceView';
 import { EnzymesTable, FeaturesTable, HistoryList, PrimersTable, SelectionBar } from './ui/Tables';
 import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
@@ -17,34 +18,45 @@ import {
   AssemblyDialog, CodonDialog, CompareDialog, CrisprDialog, GelDialog, OrfDialog,
   RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
-import { emptySequence, newId } from './core/sequence';
+import { newId } from './core/sequence';
+import { CompositionView, NewItemDialog, NotebookView, ProteinView, TranslateDialog } from './ui/items';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
   | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
-  | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | null;
+  | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | 'new' | 'translate' | null;
 
-const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
-  { id: 'map', label: 'Map' },
-  { id: 'sequence', label: 'Sequence' },
-  { id: 'enzymes', label: 'Enzymes' },
-  { id: 'features', label: 'Features' },
-  { id: 'primers', label: 'Primers' },
-  { id: 'alignments', label: 'Alignments' },
-  { id: 'history', label: 'History' },
-];
+const VIEW_LABELS: Record<ViewTab, string> = {
+  map: 'Map',
+  sequence: 'Sequence',
+  enzymes: 'Enzymes',
+  features: 'Features',
+  primers: 'Primers',
+  alignments: 'Alignments',
+  history: 'History',
+  protein: 'Protein',
+  composition: 'Composition',
+  entry: 'Entry',
+};
 
 export default function App() {
   const store = useStore();
   const doc = store.active();
+  const item = store.activeItem();
+  const protein = store.activeProtein();
+  const note = store.activeNote();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [filter, setFilter] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Open the example plasmid on first run so every view has something to show.
   useEffect(() => {
-    if (useStore.getState().documents.length === 0) {
-      useStore.getState().openDocument(demoPlasmid());
+    const store = useStore.getState();
+    if (store.documents.length === 0) {
+      const folder = store.createFolder('Example project', null);
+      const demo = demoPlasmid();
+      store.openDocument(demo);
+      store.moveItem(demo.id, folder.id);
     }
   }, []);
 
@@ -84,9 +96,11 @@ export default function App() {
         showFrames: store.showFrames,
         theme: store.theme,
         actions: {
-          newSequence: () => store.openDocument({ ...emptySequence('Untitled'), id: newId('seq') }),
+          newItem: () => setDialog('new'),
+          newNotebookEntry: () => store.createNote('Untitled entry'),
+          translateToProtein: () => setDialog('translate'),
           openFile: () => fileInput.current?.click(),
-          closeTab: () => doc && store.closeDocument(doc.id),
+          closeTab: () => item && store.closeItem(item.id),
           exportFasta: () => doc && download(toFasta(doc), `${doc.name}.fasta`),
           exportGenBank: () => doc && download(toGenBank(doc), `${doc.name}.gb`),
           copySelection: () => copy(selectedText, `${formatBases(selectedText.length)} bases`),
@@ -118,7 +132,7 @@ export default function App() {
           chooseEnzymeSet: () => setDialog('enzymes'),
         },
       }),
-    [doc, store, selectedText, copy, download],
+    [doc, item, store, selectedText, copy, download],
   );
 
   // Menu shortcuts, so the keyboard reaches everything the menus do.
@@ -140,10 +154,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [menus]);
 
-  const visibleDocuments = useMemo(
-    () => store.documents.filter((d) => d.name.toLowerCase().includes(filter.trim().toLowerCase())),
-    [store.documents, filter],
-  );
+  const viewTabs: ViewTab[] = useMemo(() => {
+    if (protein) return [...VIEWS_BY_KIND.protein];
+    if (note) return [...VIEWS_BY_KIND.notebook];
+    return [...VIEWS_BY_KIND.dna];
+  }, [protein, note]);
+
+  const visibleItems = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return store.items().filter((i) => i.name.toLowerCase().includes(needle));
+  }, [store, filter]);
 
   return (
     <div className="flex h-full flex-col bg-white text-navy dark:bg-[#0f1628] dark:text-slate-100">
@@ -163,50 +183,60 @@ export default function App() {
       <TabStrip />
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-56 shrink-0 flex-col border-r border-current/10">
-          <input
-            className="m-2 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
-            placeholder="Filter files"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+        <aside className="flex w-64 shrink-0 flex-col border-r border-current/10">
+          <div className="flex items-center gap-1 px-2 pt-2">
+            <input
+              className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
+              placeholder="Filter files"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <button
+              className="rounded border border-current/15 px-2 py-1 text-[12px] hover:bg-current/10"
+              title="New folder"
+              aria-label="New folder"
+              onClick={() => store.createFolder('New folder', null)}
+            >
+              {'\u{1F4C1}+'}
+            </button>
+          </div>
+          <button
+            className="mx-2 my-2 rounded bg-navy px-2 py-1.5 text-[12px] text-white dark:bg-teal dark:text-navy"
+            onClick={() => setDialog('new')}
+          >
+            New
+          </button>
+          <FileTree
+            items={visibleItems}
+            folders={store.folders}
+            folderOf={store.folderOf}
+            collapsed={store.collapsed}
+            activeId={store.activeId}
+            onOpen={store.setActive}
+            onToggleFolder={store.toggleFolder}
+            onMove={store.moveItem}
+            onNewFolder={(parentId) => store.createFolder('New folder', parentId)}
+            onRenameFolder={store.renameFolder}
+            onRemoveFolder={store.removeFolder}
           />
-          <ul className="min-h-0 flex-1 overflow-auto px-1 pb-2 text-[12px]">
-            {visibleDocuments.map((d) => (
-              <li key={d.id}>
-                <button
-                  className={[
-                    'flex w-full items-center justify-between rounded px-2 py-1 text-left',
-                    d.id === store.activeId ? 'bg-teal/20' : 'hover:bg-current/5',
-                  ].join(' ')}
-                  onClick={() => store.setActive(d.id)}
-                >
-                  <span className="truncate">{d.name}</span>
-                  <span className="ml-2 shrink-0 opacity-45">{formatBases(d.seq.length)}</span>
-                </button>
-              </li>
-            ))}
-            {visibleDocuments.length === 0 && (
-              <li className="px-2 py-2 opacity-50">Nothing open.</li>
-            )}
-          </ul>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-hidden">
-            {doc ? <Body doc={doc} onDesignPrimers={() => setDialog('design')} /> : <StartScreen />}
+            {item ? <Body item={item} onDesignPrimers={() => setDialog('design')} /> : <StartScreen onNew={() => setDialog('new')} />}
           </div>
 
           <nav className="flex items-center gap-1 border-t border-current/10 px-2 py-1">
-            {VIEW_TABS.map((tab) => (
+            {viewTabs.map((tab) => (
               <button
-                key={tab.id}
+                key={tab}
                 className={[
                   'rounded px-2.5 py-1 text-[12px]',
-                  store.view === tab.id ? 'bg-navy text-white dark:bg-teal dark:text-navy' : 'hover:bg-current/10',
+                  store.view === tab ? 'bg-navy text-white dark:bg-teal dark:text-navy' : 'hover:bg-current/10',
                 ].join(' ')}
-                onClick={() => store.setView(tab.id)}
+                onClick={() => store.setView(tab)}
               >
-                {tab.label}
+                {VIEW_LABELS[tab]}
               </button>
             ))}
             <div className="ml-auto pr-2 text-[11px]">
@@ -351,6 +381,37 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'new' && (
+        <NewItemDialog
+          onClose={() => setDialog(null)}
+          onCreate={(kind, name, text) => {
+            if (kind === 'notebook') store.createNote(name, text);
+            else if (kind === 'protein') store.createProtein({ name, seq: text });
+            else store.createSequence(name, kind, text);
+            store.say(`Created ${name}.`);
+          }}
+        />
+      )}
+      {dialog === 'translate' && doc && (
+        <TranslateDialog
+          doc={doc}
+          selection={store.selection}
+          onClose={() => setDialog(null)}
+          onCreate={(protein) => {
+            const made = store.createProtein({
+              ...protein,
+              history: [{
+                id: newId('step'),
+                kind: 'translated',
+                description: `Translated from ${protein.translatedFrom.documentName}.`,
+                at: new Date().toISOString(),
+                parents: [protein.translatedFrom.documentId],
+              }],
+            });
+            store.say(`${made.name}: ${made.seq.length} residues.`);
+          }}
+        />
+      )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog
           current={store.enzymeSet}
@@ -377,10 +438,24 @@ export default function App() {
   );
 }
 
-function Body({ doc, onDesignPrimers }: { doc: DnaSequence; onDesignPrimers: () => void }) {
+function Body({ item, onDesignPrimers }: { item: Item; onDesignPrimers: () => void }) {
   const store = useStore();
   const cutSites = store.cutSites();
 
+  if (isNotebook(item)) {
+    return (
+      <NotebookView
+        entry={item}
+        items={store.items()}
+        onChange={(change) => store.updateNote(item.id, change)}
+        onOpen={store.setActive}
+      />
+    );
+  }
+
+  if (isProtein(item)) return <ProteinBody protein={item} />;
+
+  const doc = item as DnaSequence;
   switch (store.view) {
     case 'map':
       return (
@@ -428,15 +503,58 @@ function Body({ doc, onDesignPrimers }: { doc: DnaSequence; onDesignPrimers: () 
       );
     case 'history':
       return <HistoryList doc={doc} />;
+    default:
+      return null;
+  }
+}
+
+function ProteinBody({ protein }: { protein: ProteinSequence }) {
+  const store = useStore();
+  switch (store.view) {
+    case 'composition':
+      return <CompositionView protein={protein} />;
+    case 'features':
+      return (
+        <div className="h-full overflow-auto px-4 py-3 text-[12px]">
+          {protein.features.length === 0
+            ? <p className="opacity-60">No regions marked on this protein yet.</p>
+            : (
+              <ul>
+                {protein.features.map((f) => (
+                  <li key={f.id} className="border-b border-current/8 py-1">
+                    {`${f.name} \u2014 residues ${f.start + 1}\u2013${f.end}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
+      );
+    case 'history':
+      return (
+        <div className="h-full overflow-auto px-4 py-3 text-[12px]">
+          {protein.history.length === 0
+            ? <p className="opacity-60">Nothing recorded yet.</p>
+            : (
+              <ul>
+                {protein.history.map((step) => (
+                  <li key={step.id} className="border-b border-current/8 py-1">{step.description}</li>
+                ))}
+              </ul>
+            )}
+        </div>
+      );
+    default:
+      return <ProteinView protein={protein} colored />;
   }
 }
 
 function TabStrip() {
   const store = useStore();
-  if (store.documents.length === 0) return null;
+  const open: Item[] = store.items();
+  if (open.length === 0) return null;
   return (
     <div className="flex items-end gap-0.5 border-b border-current/10 bg-current/3 px-2 pt-1">
-      {store.documents.map((d) => (
+      {open.map((d) => (
         <div
           key={d.id}
           className={[
@@ -448,7 +566,7 @@ function TabStrip() {
           <button
             className="opacity-0 group-hover:opacity-60 hover:!opacity-100"
             aria-label={`Close ${d.name}`}
-            onClick={() => store.closeDocument(d.id)}
+            onClick={() => store.closeItem(d.id)}
           >
             ×
           </button>
@@ -458,7 +576,7 @@ function TabStrip() {
   );
 }
 
-function StartScreen() {
+function StartScreen({ onNew }: { onNew: () => void }) {
   const store = useStore();
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
@@ -476,9 +594,9 @@ function StartScreen() {
         </button>
         <button
           className="rounded border border-current/20 px-3 py-1.5 text-[12px] hover:bg-current/10"
-          onClick={() => store.openDocument({ ...emptySequence('Untitled'), id: newId('seq') })}
+          onClick={onNew}
         >
-          New sequence
+          New
         </button>
       </div>
     </div>
