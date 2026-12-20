@@ -2,8 +2,8 @@ name: Build installers
 
 # Every push to main builds the installers and publishes them as the latest
 # GitHub Release under fixed names, so these links never change:
-#   https://github.com/blr33/ligate/releases/latest/download/Ligate-macOS.dmg
-#   https://github.com/blr33/ligate/releases/latest/download/Ligate-Windows-Setup.exe
+#   https://github.com/blr33/Ligate/releases/latest/download/Ligate-macOS.dmg
+#   https://github.com/blr33/Ligate/releases/latest/download/Ligate-Windows-Setup.exe
 # The Mac file is a .dmg disk image itself, not a .zip. (Workflow artifacts are
 # always zipped by GitHub, which is why links go to the release, not to a run.)
 # A pull request builds installers only when it carries the "build-installers" label.

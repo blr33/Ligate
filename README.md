@@ -1,67 +1,83 @@
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="branding/ligate-logo-dark.svg">
-    <img src="branding/ligate-logo.svg" alt="Ligate" width="320">
+    <img src="branding/ligate-logo.svg" alt="Ligate" width="300">
   </picture>
-</p>
 
-<p align="center"><strong>A free, open-source desktop app for plasmid and DNA sequence design.</strong></p>
+  <p><strong>A free, open-source desktop app for plasmid and DNA sequence design.</strong><br/>
+  Draw maps, design primers, plan cloning and check sequencing results, all on your own computer.</p>
 
-Ligate is a molecular cloning workbench: draw plasmid maps, annotate features, find
-restriction sites, design primers, and keep a record of how every construct was made.
-It is organised the way bench scientists already expect, so there is little to relearn.
+  <p>
+    <a href="https://github.com/blr33/Ligate/releases/latest/download/Ligate-macOS.dmg"><img src="assets/btn-download-mac.svg" alt="Download Ligate for Mac" height="46"></a>&nbsp;
+    <a href="https://github.com/blr33/Ligate/releases/latest/download/Ligate-Windows-Setup.exe"><img src="assets/btn-download-windows.svg" alt="Download Ligate for Windows" height="46"></a>
+  </p>
 
-## Status
+  <p>
+    <a href="https://github.com/blr33/Ligate/releases/latest"><img src="https://img.shields.io/github/v/release/blr33/Ligate?include_prereleases&label=latest%20build&color=16213E" alt="Latest build"></a>
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-22C3A6" alt="macOS and Windows">
+    <img src="https://img.shields.io/badge/license-MIT-FFB627" alt="MIT license">
+    <img src="https://img.shields.io/badge/files-GenBank%20%7C%20FASTA%20%7C%20.ab1-FF6B57" alt="GenBank, FASTA and .ab1 files">
+  </p>
 
-Version 0.1 is being built. The sequence core and the interface are in place; the
-desktop installers are produced by CI and have not been published yet.
+  <a href="https://github.com/blr33/Ligate/releases">All releases</a>
+</div>
 
-### Working now
+---
 
-- Circular and linear maps, drawn to scale, with features as arrows on non-overlapping
-  rings and labels placed so they do not collide
-- Sequence view with both strands, selectable by dragging, and each coding feature
-  translated in its own reading frame
-- Restriction sites from REBASE: 612 commercially available enzymes, with a
-  unique-cutter filter and a searchable enzyme-set chooser
-- Features and primers, with melting temperature and binding sites, including primers
-  whose 5' end does not anneal
-- Restriction cloning end to end, with the step recorded in a readable history
-- FASTA and GenBank reading and writing
-- The full menu bar, with commands that are not built yet greyed out, plus a command
-  palette that searches all of them
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/map.png" alt="Circular plasmid map with features and restriction sites" width="100%"><br/>
+      <sub><strong>Plasmid map</strong>: features drawn to scale, restriction sites labelled with their positions</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/sequence.png" alt="Sequence map" width="100%"><br/>
+      <sub><strong>Sequence map</strong>: both strands, amino acids and feature bars, full window width</sub>
+    </td>
+  </tr>
+</table>
 
-### Not built yet
+## What it does
 
-Undo, editing bases in place, Gibson and Golden Gate assembly, PCR, mutagenesis,
-alignment, chromatograms, gel simulation, auto-annotation and batch operations. Each
-has a menu entry already, so the shape of the application is visible from the start.
+| | |
+| :--- | :--- |
+| **Maps and sequence** | Circular and linear maps drawn to scale. A full-width sequence view with both strands, each coding feature translated, and all six reading frames on demand. |
+| **Annotation** | Automatic detection of common parts (promoters, resistance genes, origins, tags). An open reading frame (ORF) finder. Features and primers as named bars and arrows on the bases. |
+| **Restriction enzymes** | 612 commercially available enzymes from REBASE, with a unique-cutter filter and searchable enzyme sets. Restriction cloning end to end. |
+| **Primers** | A primer design wizard with melting temperature, binding sites, 5' tails and mismatches drawn on the sequence. One primer library shared by every file; paste primers straight from a spreadsheet. |
+| **Assembly** | Gibson and Golden Gate planning, with plain explanations when an assembly will not work. |
+| **Sequencing results** | Drop in Sanger `.ab1` files to see the trace and align reads to your plasmid. Several reads are kept together as a named, dated alignment, with every disagreement in red. |
+| **More tools** | Codon optimisation, CRISPR guide design, a simulated agarose gel. |
+| **Everyday work** | Undo for every change, search across all files by pasted bases as well as by name, folders that record where each construct came from, notebook entries, and a command palette. |
 
-## Developing
+Your files stay on your computer. Ligate reads and writes GenBank and FASTA, so you can move sequences in and out of other tools.
+
+## Installing
+
+| Computer | Download | First time you open it |
+| :--- | :--- | :--- |
+| **Mac** (Apple Silicon and Intel) | [**Ligate-macOS.dmg**](https://github.com/blr33/Ligate/releases/latest/download/Ligate-macOS.dmg) | Open the disk image and drag Ligate to Applications. Because the app is not yet signed by Apple, right-click Ligate and choose **Open** the first time, or go to **System Settings → Privacy & Security → Open Anyway**. |
+| **Windows** 10 and 11 | [**Ligate-Windows-Setup.exe**](https://github.com/blr33/Ligate/releases/latest/download/Ligate-Windows-Setup.exe) | Run the installer. If Windows SmartScreen warns you, choose **More info → Run anyway**. |
+
+Every release includes a `SHA256SUMS.txt` file, so you can confirm a download is intact with `shasum -a 256 -c SHA256SUMS.txt`.
+
+## For developers
 
 ```sh
 npm install
-npm run dev      # the interface in a browser
-npm test         # unit tests for the sequence core
-npm run e2e      # end-to-end tests
-npm run tauri dev  # the desktop app (needs the Rust toolchain)
+npm run dev         # the interface in a browser
+npm test            # unit tests for the sequence core
+npm run e2e         # end-to-end tests
+npm run tauri dev   # the desktop app (needs the Rust toolchain)
 ```
 
-The sequence logic lives in `src/core` and has no interface dependencies, so it can be
-tested on its own. Melting temperatures are checked against Biopython to two decimal
-places; restriction cut geometry is checked on both strands and across a circular origin.
+The sequence logic lives in `src/core` and has no interface dependencies, so it can be tested on its own. Melting temperatures are checked against Biopython to two decimal places, and restriction cut positions are checked on both strands and across the origin of a circular plasmid.
 
-## Stack
-
-TypeScript throughout. React with Vite and Tailwind for the interface, Tauri for the
-desktop shell, Vitest for unit tests and Playwright for end-to-end tests.
+Built with TypeScript, React, Vite and Tailwind for the interface, and Tauri for the desktop app. Each change merged to `main` builds fresh Mac and Windows installers and publishes them as the latest release.
 
 ## Relationship to other software
 
-Ligate is an independent project. It is not affiliated with, endorsed by, or derived
-from any commercial sequence-editing product. It contains none of their code, artwork,
-help text, or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/),
-by way of the table generated for [Biopython](https://biopython.org/).
+Ligate is an independent project. It is not affiliated with, endorsed by, or derived from any commercial sequence-editing product, and contains none of their code, artwork, help text or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/), by way of the table generated for [Biopython](https://biopython.org/). Ligate is research software and is not intended for clinical use.
 
 ## License
 
