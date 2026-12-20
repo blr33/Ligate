@@ -16,7 +16,7 @@
     <a href="https://github.com/blr33/Ligate/releases/latest"><img src="https://img.shields.io/github/v/release/blr33/Ligate?include_prereleases&label=latest%20build&color=16213E" alt="Latest build"></a>
     <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-22C3A6" alt="macOS and Windows">
     <img src="https://img.shields.io/badge/license-MIT-FFB627" alt="MIT license">
-    <img src="https://img.shields.io/badge/files-GenBank%20%7C%20FASTA%20%7C%20.ab1-FF6B57" alt="GenBank, FASTA and .ab1 files">
+    <img src="https://img.shields.io/badge/files-SnapGene%20%7C%20GenBank%20%7C%20FASTA%20%7C%20.ab1-FF6B57" alt="SnapGene, GenBank, FASTA and .ab1 files">
   </p>
 
   <a href="https://github.com/blr33/Ligate/releases">All releases</a>
@@ -50,7 +50,7 @@
 | **More tools** | Codon optimisation, CRISPR guide design, a simulated agarose gel. |
 | **Everyday work** | Undo for every change, search across all files by pasted bases as well as by name, folders that record where each construct came from, notebook entries, and a command palette. |
 
-Your files stay on your computer. Ligate reads and writes GenBank and FASTA, so you can move sequences in and out of other tools.
+Your files stay on your computer. Ligate opens SnapGene files (`.dna`, `.prot`), GenBank and ApE, FASTA, EMBL, GFF3, Serial Cloner (`.xdna`), plain sequence text, and zip archives of any of these, such as a Benchling export. It saves GenBank and FASTA, so you can move sequences in and out of other tools.
 
 ## Installing
 
@@ -77,7 +77,7 @@ Built with TypeScript, React, Vite and Tailwind for the interface, and Tauri for
 
 ## Relationship to other software
 
-Ligate is an independent project. It is not affiliated with, endorsed by, or derived from any commercial sequence-editing product, and contains none of their code, artwork, help text or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/), by way of the table generated for [Biopython](https://biopython.org/). Ligate is research software and is not intended for clinical use.
+Ligate is an independent project. It is not affiliated with, endorsed by, or derived from any commercial sequence-editing product, and contains none of their code, artwork, help text or bundled databases. Enzyme data comes from [REBASE](http://rebase.neb.com/), by way of the table generated for [Biopython](https://biopython.org/). The SnapGene, Serial Cloner and GFF3 readers are adapted from the open-source [pStash](https://github.com/jameshyojaelee/pStash) project (MIT licence); see [NOTICE.md](NOTICE.md). Ligate is research software and is not intended for clinical use.
 
 ## License
 

@@ -92,6 +92,8 @@ interface AppState {
   updateNote: (id: string, change: (n: NotebookEntry) => NotebookEntry) => void;
   closeItem: (id: string) => void;
   openFromText: (name: string, text: string) => number;
+  /** Add what a file reader made: sequences and proteins. Returns how many. */
+  addImported: (dna: DnaSequence[], proteins: ProteinSequence[]) => number;
   closeDocument: (id: string) => void;
   setActive: (id: string) => void;
   setView: (view: ViewTab) => void;
@@ -316,6 +318,20 @@ export const useStore = create<AppState>((rawSet, get) => {
       selection: null, cursor: null,
     }));
     return docs.length;
+  },
+
+  addImported: (dna, proteins) => {
+    const count = dna.length + proteins.length;
+    if (count === 0) return 0;
+    const last = proteins[proteins.length - 1] ?? dna[dna.length - 1]!;
+    set((s) => ({
+      documents: [...s.documents, ...dna],
+      proteins: [...s.proteins, ...proteins],
+      activeId: last.id,
+      view: last.kind === 'protein' ? 'protein' : 'sequence',
+      selection: null, cursor: null,
+    }));
+    return count;
   },
 
   createSequence: (name, molecule, seq = '') => {

@@ -30,6 +30,7 @@ import { asForm, SEQUENCE_FORM_LABELS } from './core/edit';
 import { oligosToCsv, oligosToPrimers, parseOligoTable } from './core/oligos';
 import { alignReadsToTemplate } from './core/msa';
 import { isAb1, parseRead, type SangerRead } from './core/sanger';
+import { importFile, OPENABLE_EXTENSIONS } from './core/formats';
 import { ImportOligosDialog, PrimerLibrary, PrimerWizard } from './ui/primers';
 import { formatBases } from './ui/geometry';
 
@@ -76,6 +77,21 @@ export default function App() {
     setDialog('primer');
   }, []);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  /** Open sequence files of any format Ligate reads, and say what happened. */
+  const openFiles = useCallback(async (files: File[]) => {
+    let opened = 0;
+    const problems: string[] = [];
+    for (const file of files) {
+      const result = await importFile(file.name, new Uint8Array(await file.arrayBuffer()));
+      opened += store.addImported(result.dna, result.proteins);
+      problems.push(...result.problems);
+    }
+    const parts: string[] = [];
+    if (opened > 0) parts.push(`Opened ${opened} sequence${opened === 1 ? '' : 's'}.`);
+    if (problems.length > 0) parts.push(problems.slice(0, 2).join(' ') + (problems.length > 2 ? ` (${problems.length - 2} more not shown.)` : ''));
+    store.say(parts.join(' ') || 'Nothing to open.');
+  }, [store]);
 
   // Open the example plasmid on first run so every view has something to show.
   useEffect(() => {
@@ -280,9 +296,7 @@ export default function App() {
           }
         }
 
-        let opened = 0;
-        for (const file of rest) opened += store.openFromText(file.name, await file.text());
-        if (opened > 0) store.say(`Opened ${opened} sequence${opened === 1 ? '' : 's'}.`);
+        if (rest.length > 0) await openFiles(rest);
       }}
     >
       <header className="flex items-center gap-2 bg-navy py-1 text-white">
@@ -442,14 +456,13 @@ export default function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".fa,.fasta,.gb,.gbk,.genbank,.seq,.txt"
+        multiple
+        accept={OPENABLE_EXTENSIONS.join(',')}
         className="hidden"
         onChange={async (e) => {
           const files = [...(e.target.files ?? [])];
-          let opened = 0;
-          for (const file of files) opened += store.openFromText(file.name, await file.text());
-          store.say(`Opened ${opened} sequence${opened === 1 ? '' : 's'}.`);
           e.target.value = '';
+          await openFiles(files);
         }}
       />
 

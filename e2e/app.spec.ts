@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -699,4 +701,15 @@ test.describe('editing bases in Sequence Map', () => {
       [...new Set(nodes.slice(0, 20).map((n) => getComputedStyle(n).backgroundColor))]);
     expect(colors.length).toBeGreaterThan(3);
   });
+});
+
+test('opens a SnapGene .dna file from the Open dialog', async ({ page }) => {
+  const dna = readFileSync(fileURLToPath(new URL('../src/core/__tests__/fixtures/sample-f.dna', import.meta.url)));
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'sample-f.dna',
+    mimeType: 'application/octet-stream',
+    buffer: dna,
+  });
+  await expect(page.getByText('Opened 1 sequence.')).toBeVisible();
+  await expect(page.getByText('FeatureB').first()).toBeVisible();
 });
