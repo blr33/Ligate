@@ -397,6 +397,9 @@ export default function App() {
             ) : doc ? (
               <SelectionBar doc={doc} selection={store.selection} />
             ) : null}
+            <span className="ml-auto opacity-40" title="The number on the download this copy came from">
+              {BUILD_LABEL}
+            </span>
           </footer>
         </main>
       </div>
@@ -757,6 +760,9 @@ function StartScreen({ onNew }: { onNew: () => void }) {
     </div>
   );
 }
+
+/** Set by the installer build; a copy run from source has none. */
+const BUILD_LABEL = import.meta.env['VITE_LIGATE_BUILD'] ? `Build ${import.meta.env['VITE_LIGATE_BUILD']}` : 'Development build';
 
 const toolbarButton = 'rounded border border-current/15 px-2 py-1 hover:bg-current/10';
 
