@@ -104,3 +104,24 @@ test('detects common features and adds them', async ({ page }) => {
   // The Features view opens on what was added.
   await expect(page.getByRole('cell', { name: 'lac operator', exact: true })).toBeVisible();
 });
+
+test('shows all six reading frames under the bases', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await expect(page.getByText('+1', { exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menuitem', { name: 'Show All Reading Frames' }).click();
+  // Three forward frames and three reverse, labelled, on every line.
+  for (const label of ['+1', '+2', '+3', '-1', '-2', '-3']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+  }
+});
+
+test('finds open reading frames and adds one as a feature', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Find Open Reading Frames…' }).click();
+  const rows = page.locator('tbody tr');
+  await expect(rows.first()).toBeVisible();
+  await rows.first().getByRole('checkbox').check();
+  await page.getByRole('button', { name: /^Add 1 as feature$/ }).click();
+  await expect(page.getByRole('cell', { name: 'ORF 1' })).toBeVisible();
+});
