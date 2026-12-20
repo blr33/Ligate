@@ -906,12 +906,12 @@ function SidePanel({
           </div>
         </div>
       )}
-      <nav className="flex w-16 shrink-0 flex-col items-center gap-1 border-l border-current/10 py-2" aria-label="Panels">
+      <nav className="flex w-12 shrink-0 flex-col items-center gap-3 border-l border-current/10 py-2" aria-label="Panels">
         {PANEL_TABS.map((tab) => (
           <button
             key={tab}
             className={[
-              'flex w-[60px] flex-col items-center gap-0.5 rounded py-1.5 text-[9px] leading-tight',
+              'flex h-9 w-9 items-center justify-center rounded',
               open === tab ? 'bg-teal/20 text-teal' : 'opacity-60 hover:bg-current/5 hover:opacity-100',
             ].join(' ')}
             aria-pressed={open === tab}
@@ -920,7 +920,6 @@ function SidePanel({
             onClick={() => store.setPanel(tab)}
           >
             <PanelIcon tab={tab} />
-            <span aria-hidden>{PANEL_LABELS[tab]}</span>
           </button>
         ))}
       </nav>
@@ -973,12 +972,13 @@ function PanelIcon({ tab }: { tab: PanelTab }) {
   const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
   switch (tab) {
     case 'features':
-      // A tag: an annotation on the sequence.
-      return <svg {...common}><path d="M3 12V4h8l10 10-8 8L3 12z" /><circle cx="7.5" cy="8.5" r="1.3" /></svg>;
+      // A bookmark, as Benchling draws its Annotations button.
+      return <svg {...common} fill="currentColor" stroke="none"><path d="M6 3h12v18l-6-4.5L6 21z" /></svg>;
     case 'enzymes':
       return <svg {...common}><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12" /></svg>;
     case 'primers':
-      return <svg {...common}><path d="M3 12h16M14 7l5 5-5 5" /><path d="M3 18h7" opacity="0.5" /></svg>;
+      // Two opposed arrows: a forward and a reverse primer, as in Benchling.
+      return <svg {...common}><path d="M4 8h15M15 4.5L19 8l-4 3.5M20 16H5M9 12.5L5 16l4 3.5" /></svg>;
     case 'alignments':
       return <svg {...common}><path d="M4 6h16M4 12h10M8 18h12" /></svg>;
     case 'history':

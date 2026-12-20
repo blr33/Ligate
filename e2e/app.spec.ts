@@ -613,7 +613,9 @@ test.describe('editing bases in Sequence Map', () => {
 
   test('the right-hand bar holds Annotations, Primers and Alignments with Create buttons', async ({ page }) => {
     const bar = page.getByRole('navigation', { name: 'Panels' });
-    await expect(bar.getByRole('button')).toHaveText(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments']);
+    // Icons only, as in Benchling, named for screen readers and on hover.
+    const names = await bar.getByRole('button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')));
+    expect(names).toEqual(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments']);
     await bar.getByRole('button', { name: 'Alignments' }).click();
     await page.getByRole('button', { name: /Create alignment/ }).click();
     await expect(page.getByRole('menuitem', { name: /Align sequencing reads/ })).toBeVisible();
