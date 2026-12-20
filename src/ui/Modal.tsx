@@ -6,9 +6,11 @@ interface Props {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** A wider box, for a gel or another drawing. */
+  wide?: boolean;
 }
 
-export default function Modal({ title, onClose, children, footer }: Props) {
+export default function Modal({ title, onClose, children, footer, wide = false }: Props) {
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', escape);
@@ -20,7 +22,7 @@ export default function Modal({ title, onClose, children, footer }: Props) {
       <div
         role="dialog"
         aria-label={title}
-        className="w-[min(560px,92vw)] overflow-hidden rounded-lg border border-black/10 bg-white text-navy shadow-2xl dark:border-white/10 dark:bg-navy-700 dark:text-white"
+        className={`${wide ? 'w-[min(880px,94vw)]' : 'w-[min(560px,92vw)]'} overflow-hidden rounded-lg border border-black/10 bg-white text-navy shadow-2xl dark:border-white/10 dark:bg-navy-700 dark:text-white`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <h2 className="border-b border-current/10 px-4 py-3 text-[13px] font-semibold">{title}</h2>

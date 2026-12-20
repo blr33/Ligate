@@ -48,6 +48,7 @@ export interface CommandContext {
     designPrimers: () => void;
     detectFeatures: () => void;
     findOrfs: () => void;
+    simulateGel: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -133,7 +134,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'enz.hide', label: 'Hide All Sites', run: a.toggleShowEnzymes, checked: !ctx.showEnzymes },
         { id: 'enz.manageLists', label: 'Manage Enzyme Lists…', enabled: false, separatorBefore: true },
         { id: 'enz.import', label: 'Import Enzyme List…', enabled: false },
-        { id: 'enz.simulateGel', label: 'Simulate Agarose Gel', enabled: false, separatorBefore: true },
+        { id: 'enz.simulateGel', label: 'Simulate Agarose Gel…', run: a.simulateGel, enabled: doc, separatorBefore: true },
       ],
     },
     {
