@@ -3,11 +3,18 @@ import { gcContent, newId, normalizeSeq, reverseComplement, subsequence } from '
 
 export interface PrimerBinding {
   primerId: string;
+  /** Where the part that matches the template sits, 0-based, end exclusive. */
   start: number;
   end: number;
   strand: Strand;
   /** Number of 3'-most bases that match the template exactly. */
   matchLength: number;
+  /** Bases of the 5' tail that lie over the template but do not match it. */
+  mismatches: number;
+  /** Bases of the 5' tail that hang off the end of a linear template. */
+  overhang: number;
+  /** The 5' tail, written 5' to 3' as the primer is. */
+  tail: string;
 }
 
 export interface TmOptions {
@@ -94,12 +101,15 @@ export function findBindings(s: DnaSequence, primers: Primer[], minMatch = 14): 
         let idx = template.indexOf(frag, from);
         let found = false;
         while (idx !== -1 && idx < n) {
+          const tail = strand === 1 ? seq.slice(0, seq.length - take) : seq.slice(0, seq.length - take);
           out.push({
             primerId: p.id,
             start: idx % n,
             end: (idx + take) % n || n,
             strand,
             matchLength: take,
+            tail,
+            ...compareTail(s, tail, idx, take, strand),
           });
           found = true;
           from = idx + 1;
@@ -111,6 +121,40 @@ export function findBindings(s: DnaSequence, primers: Primer[], minMatch = 14): 
   }
   return out;
 }
+
+/**
+ * How the 5' tail of a primer sits against the template. A tail is often added on
+ * purpose, to carry a restriction site or an overlap for assembly, so the bases
+ * that differ are counted and reported rather than treated as a failure to bind.
+ * On a linear template a tail that runs off the end does not mismatch: it simply
+ * has nothing to lie against.
+ */
+function compareTail(s: DnaSequence, tail: string, matchIndex: number, take: number, strand: Strand): { mismatches: number; overhang: number } {
+  const n = s.seq.length;
+  if (tail.length === 0) return { mismatches: 0, overhang: 0 };
+
+  // The tail lies 5' of the match, which is to the left on the forward strand and
+  // to the right on the reverse strand. Read it in the same direction as the primer.
+  const against: string[] = [];
+  let overhang = 0;
+  for (let k = tail.length; k >= 1; k--) {
+    const at = strand === 1 ? matchIndex - k : matchIndex + take + (k - 1);
+    if (s.topology === 'linear' && (at < 0 || at >= n)) {
+      overhang += 1;
+      continue;
+    }
+    const base = s.seq[((at % n) + n) % n] as string;
+    against.push(strand === 1 ? base : complementBase(base));
+  }
+
+  const comparable = tail.slice(overhang);
+  let mismatches = 0;
+  for (let k = 0; k < comparable.length; k++) if (comparable[k] !== against[k]) mismatches += 1;
+  return { mismatches, overhang };
+}
+
+const COMPLEMENT_BASE: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G', N: 'N' };
+const complementBase = (base: string) => COMPLEMENT_BASE[base] ?? reverseComplement(base);
 
 export interface PrimerCandidate {
   sequence: string;

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme, overhangKind } from '../core/enzymes';
-import { findBindings, meltingTemp } from '../core/primers';
+import { findBindings, meltingTemp, type PrimerBinding } from '../core/primers';
 import { gcContent, subsequence } from '../core/sequence';
 import type { DnaSequence } from '../core/types';
 import { featureColor } from '../core/types';
@@ -186,9 +186,11 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
                       <button
                         key={i}
                         className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
+                        title={describeBinding(b)}
                         onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand })}
                       >
                         {`${formatBases(b.start + 1)} ${b.strand === 1 ? '→' : '←'}`}
+                        {b.mismatches > 0 && <span className="ml-1 text-amber">{`${b.mismatches}✕`}</span>}
                       </button>
                     ))
                   )}
@@ -203,7 +205,11 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
           })}
         </tbody>
       </table>
-      <Note>Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt.</Note>
+      <Note>
+        Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt. A number beside a
+        binding site counts the 5′ bases that do not match the template, as an added restriction
+        site or assembly overlap will not.
+      </Note>
     </Scroll>
   );
 }
@@ -258,4 +264,14 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function Note({ children }: { children: React.ReactNode }) {
   return <p className="px-3 py-2 text-[11px] opacity-45">{children}</p>;
+}
+
+/** A sentence describing how a primer sits on the template. */
+export function describeBinding(b: PrimerBinding): string {
+  const where = `${b.matchLength} bases match from ${formatBases(b.start + 1)} on the ${b.strand === 1 ? 'forward' : 'reverse'} strand`;
+  const parts = [where];
+  if (b.mismatches > 0) parts.push(`${b.mismatches} of the ${b.tail.length} bases in the 5′ tail (${b.tail}) do not match`);
+  else if (b.tail.length > 0) parts.push(`its 5′ tail (${b.tail}) matches too`);
+  if (b.overhang > 0) parts.push(`${b.overhang} bases hang off the end`);
+  return `${parts.join('; ')}.`;
 }

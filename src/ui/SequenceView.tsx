@@ -6,6 +6,7 @@ import { complement, reverseComplement, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import { featureColor } from '../core/types';
 import type { Selection } from '../state/store';
+import { describeBinding } from './Tables';
 import { formatBases } from './geometry';
 
 interface Props {
@@ -190,6 +191,8 @@ interface Band {
   strand: Strand;
   kind: 'feature' | 'primer';
   title: string;
+  /** For a primer, bases of its 5' tail that do not match the template. */
+  mismatches?: number;
 }
 
 function usePrimerBands(doc: DnaSequence): Band[] {
@@ -207,7 +210,8 @@ function usePrimerBands(doc: DnaSequence): Band[] {
           end: b.end > b.start ? b.end : doc.seq.length,
           strand: b.strand,
           kind: 'primer' as const,
-          title: `${primer?.name ?? 'Primer'} binds here (${b.matchLength} bases match)`,
+          mismatches: b.mismatches,
+          title: `${primer?.name ?? 'Primer'}: ${describeBinding(b)}`,
         };
       }),
     );
@@ -292,7 +296,10 @@ function AnnotationLanes({ doc, primerBands, start, width, onSelect }: {
                 title={band.title}
                 onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
               >
-                <span className="whitespace-nowrap">{band.name}</span>
+                <span className="whitespace-nowrap">
+                  {band.name}
+                  {band.mismatches ? ` (${band.mismatches}✕)` : ''}
+                </span>
               </button>
             );
           })}

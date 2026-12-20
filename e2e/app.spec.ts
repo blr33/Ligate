@@ -125,3 +125,19 @@ test('finds open reading frames and adds one as a feature', async ({ page }) => 
   await page.getByRole('button', { name: /^Add 1 as feature$/ }).click();
   await expect(page.getByRole('cell', { name: 'ORF 1' })).toBeVisible();
 });
+
+test('shows a primer with a mismatched tail', async ({ page }) => {
+  // A primer carrying an EcoRI site on its 5′ end, as a cloning primer would.
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('menuitem', { name: 'Select All' }).click();
+  await page.getByRole('menuitem', { name: 'Primers' }).click();
+  await page.getByRole('menuitem', { name: 'Add Primer from Selection…' }).click();
+  await page.getByLabel('Name').fill('tailed');
+  const sequence = page.locator('textarea');
+  await sequence.fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Primers', exact: true }).click();
+  // The binding site is marked with the number of mismatched tail bases.
+  await expect(page.getByRole('cell', { name: /✕/ })).toBeVisible();
+});
