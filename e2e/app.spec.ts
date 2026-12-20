@@ -152,3 +152,40 @@ test('simulates an agarose gel', async ({ page }) => {
   await expect(gel.getByText('Uncut', { exact: true })).toBeVisible();
   expect(await gel.locator('rect').count()).toBeGreaterThan(10);
 });
+
+test('aligns a sequencing read and points at the base that differs', async ({ page }) => {
+  // A read over the lac promoter and the cloning site, with one base changed.
+  const promoter = 'TTTACACTTTATGCTTCCGGCTCGTATGTTGTGTGGAATTGTGAGCGGATAACAATTTCACACAGGA';
+  const mcs = 'GAATTCGAGCTCGGTACCCGGGGATCCTCTAGAGTCGACCTGCAGGCATGCAAGCTT';
+  const read = `${promoter}${mcs.slice(0, 3)}A${mcs.slice(4)}`;
+
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Align Sequencing Reads…' }).click();
+  await page.locator('div[role="dialog"] input[type="file"]').setInputFiles({
+    name: 'colony-7.fasta',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(`>colony 7\n${read}\n`),
+  });
+
+  await expect(page.getByRole('cell', { name: 'colony 7' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'top' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '99.2%' })).toBeVisible();
+  // The one real difference, named as the change it is.
+  await expect(page.getByRole('cell', { name: 'T → A' })).toBeVisible();
+  await expect(page.getByText(/account for 124 of 1,078 bases/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Look' }).click();
+  // The three-line alignment shows the plasmid over the read.
+  await expect(page.locator('div[role="dialog"] pre')).toContainText('plasmid');
+});
+
+test('says when a read belongs to a different construct', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Align Sequencing Reads…' }).click();
+  await page.locator('div[role="dialog"] input[type="file"]').setInputFiles({
+    name: 'wrong.fasta',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(`>wrong\n${'ACTGGTCAATGCCATTGACAGTCCATGGATCAGTTGCAATCGGTACCATTGACCAGTTGCA'.repeat(4)}\n`),
+  });
+  await expect(page.getByRole('cell', { name: /no match on pDemo/ })).toBeVisible();
+});
