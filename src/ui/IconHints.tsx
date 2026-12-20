@@ -8,7 +8,7 @@ export function IconHints(){
   useEffect(()=>{
     const box=hint.current!;
     let timer:number;
-    let target:HTMLButtonElement|null=null;
+    let target:HTMLElement|null=null;
     let title:string|null=null;
     function hide(){
       window.clearTimeout(timer);
@@ -20,11 +20,11 @@ export function IconHints(){
     }
     function hover(e:PointerEvent){
       if(e.pointerType==='touch'||!(e.target instanceof Element))return;
-      const button=e.target.closest<HTMLButtonElement>('button[aria-label],button[title]');
+      const button=e.target.closest<HTMLElement>('[data-hint],button[aria-label],button[title],summary[aria-label]');
       if(button===target)return;
       hide();
-      if(!button || button.closest('[data-line]') || (button.textContent?.trim().length??0)>2)return;
-      const name=button.getAttribute('aria-label')||button.title;
+      if(!button || button.closest('[data-line]') || (!button.dataset.hint && (button.textContent?.trim().length??0)>2))return;
+      const name=button.dataset.hint||button.getAttribute('aria-label')||button.title;
       if(!name)return;
       target=button;
       title=button.getAttribute('title');

@@ -88,7 +88,8 @@ export function parseOligoTable(text: string, capture?: (row: {number:number; se
     // No usable header: work the columns out from the first line of data.
     body = lines;
     notesAt = -1;
-    sequenceAt = first.findIndex(looksLikeDna);
+    // Two pasted spreadsheet columns use the displayed Name, Sequence order.
+    sequenceAt = separator==='\t' && first.length===2 ? 1 : first.findIndex(looksLikeDna);
     if (sequenceAt === -1) {
       return { rows: [], problems: ['No column of bases was found.'], columns: null };
     }

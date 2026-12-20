@@ -97,7 +97,9 @@ Use the sidebar to rename folders and drag records between them. Rename and move
 
 Choose **Save note** (Ctrl/Cmd+S) to download an editable `.ligatenote` file. Use File → Open to restore it. Use **Insert** for text, tables, images, dates and sequence links. Images are embedded. Links refer to open record IDs and do not include the sequence files.
 
-**Print note** opens a preview with title, date and time, page numbers, table coordinates, images and linked record options. **Print selection** uses highlighted text within one block or the checked blocks in document order. Highlighted text takes priority. Choose **Save HTML** in the preview to make a standalone copy, or use **Print** for the system printer or PDF dialog. Pagination depends on the print engine.
+**Print note** opens a preview with title, date and time, page numbers, table coordinates, images and linked record options. **Print selection** uses highlighted text within one block or the checked blocks in document order. Highlighted text takes priority. In the preview, choose **Save as** for HTML, Word (.docx), or PDF. PDF opens the computer’s print dialog. Choose **Save as PDF** there. **Print** opens the same dialog to choose a printer. Pagination depends on the print engine.
+
+Hover over a toolbar icon for 0.3 seconds to see its shortcut. Change the delay under Settings. In note text, use Cmd/Ctrl with B, I, U or K for bold, italic, underline or links. Add Shift with period or comma to enlarge or shrink text. Cmd/Ctrl+Shift+7, 8 and 9 create numbered lists, bullets and checklists. Tab and Shift+Tab indent and outdent, as do Cmd/Ctrl+] and Cmd/Ctrl+[. Cmd/Ctrl+P previews the note. Add Shift for a selection.
 
 Use **Split** to see the map and sequence together. Ctrl/Cmd+K accepts a one-based position, an exact base string, an open filename or a command. The PCR tab in the cloning window opens the existing primer design tool. Switching methods resets the form.
 
@@ -166,6 +168,6 @@ Wait for **Saved** and close Ligate before moving the workspace. Keep its index 
 
 ### Repository spreadsheet and settings
 
-Open the book in the left rail, choose a repository, then use the diagonal arrow to expand the spreadsheet. Edit names, sequences, notes and imported columns directly. Up and Down move between rows. Paste copied cells from Excel or Google Sheets, drop a CSV or TSV, or choose **Bulk import**. Use a header with Name and Sequence. Check the preview before importing. Duplicate sequences in the chosen repository are skipped. Export CSV includes the additional columns. For an Excel workbook, copy the cells or save the sheet as CSV first.
+Open the book in the left rail, choose a repository, then use the diagonal arrow to expand the spreadsheet. Edit names, sequences, notes and imported columns directly. Up and Down move between rows. Paste copied cells from Excel or Google Sheets, drop a CSV or TSV, or choose **Bulk upload**. Paste Name and Sequence as two columns, with or without headers. Use headers for additional columns. Check the preview before importing. Duplicate sequences in the chosen repository are skipped. The ••• menu offers **Export CSV**, which includes the additional columns. For an Excel workbook, copy the cells or save the sheet as CSV first.
 
 The gear opens General, Sequence, Maps, Search and Shortcuts. Dark mode, icon hover delay, copy previews, track visibility and search defaults are saved locally on this device. The linear map accepts Left and Right at overview and base resolution. Click the backbone or a gap between letters to focus it. Hold Shift to extend the selection.

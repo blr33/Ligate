@@ -41,7 +41,7 @@ import {
 } from './ui/dialogs';
 import { newId } from './core/sequence';
 import {
-  CompositionView, ImportDialog, type NewItemKind, NewItemDialog, NotebookView, PasteBasesDialog,
+  CompositionView, HistoryButtons, ImportDialog, type NewItemKind, NewItemDialog, NotebookView, PasteBasesDialog,
   ProteinView, TranslateDialog,
 } from './ui/items';
 import { cleanPastedBases, asForm, SEQUENCE_FORM_LABELS } from './core/edit';
@@ -124,7 +124,7 @@ export default function App() {
   const [primerStrand, setPrimerStrand] = useState<Strand>(1);
   /** A change to the bases waiting to be confirmed, as Benchling asks. */
   const [pendingEdit, setPendingEdit] = useState<
-    { mode: 'insert' | 'replace' | 'delete'; start: number; end: number; initial: string } | null
+    { mode: 'insert' | 'replace' | 'delete' | 'cut'; start: number; end: number; initial: string } | null
   >(null);
   const createPrimer = useCallback((strand: Strand) => {
     setPrimerStrand(strand);
@@ -223,16 +223,16 @@ export default function App() {
     });
   }, []);
 
-  const askBeforeDeleting = useCallback((direction: 'backward' | 'forward') => {
+  const askBeforeDeleting = useCallback((direction: 'backward' | 'forward' | 'cut') => {
     const state = useStore.getState();
     const target = state.active();
     if (!target) return;
     const selection = state.selection;
     if (selection) {
-      setPendingEdit({ mode: 'delete', start: selection.start, end: selection.end, initial: '' });
+      setPendingEdit({ mode: direction==='cut'?'cut':'delete', start: selection.start, end: selection.end, initial: '' });
       return;
     }
-    state.deleteAtCursor(direction);
+    if(direction!=='cut')state.deleteAtCursor(direction);
   }, []);
 
   const menus: Menu[] = useMemo(
@@ -325,6 +325,7 @@ export default function App() {
         return state.active()===doc && state.selection===selection && state.cursor===cursor;
       };
       const failed=()=>store.say('Clipboard unavailable. Use the standard Command or Ctrl shortcut.');
+      if(e.code==='KeyX')return askBeforeDeleting('cut');
       if(!navigator.clipboard)return failed();
       if(e.code==='KeyV'){
         void navigator.clipboard.readText().then(raw=>{
@@ -336,7 +337,7 @@ export default function App() {
       }else{
         void navigator.clipboard.writeText(selectedText).then(()=>{
           copied(selectedText);
-          if(e.code==='KeyX'&&unchanged())askBeforeDeleting('backward');
+
         },failed);
       }
     }
@@ -469,19 +470,18 @@ export default function App() {
     const file=id===repositoryId?csvPath:repositoryPath(store,id);
     return workspacePath?workspacePath+'/'+file:'Browser storage · No CSV on disk';
   };
-  const repositorySelector=<div><label className="flex items-center gap-2 text-xs">Repository
-    <select className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1" aria-label="Primer repository scope"
+  const repositorySelector=<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+    <select className="min-w-0 max-w-full bg-transparent py-1 font-medium" aria-label="Primer repository scope"
       value={repositoryId??''} onChange={e=>setScope(e.target.value)}>
       <option value="">Global · All projects in workspace</option>
       {projects.map(f=><option key={f.id} value={f.id}>Project · {f.name}</option>)}
     </select>
-  </label><div className="mt-1 break-all text-[11px] opacity-70">{csvLocation(repositoryId)}</div></div>;
+    <span className="break-all text-[11px] opacity-70">{csvLocation(repositoryId)}</span>
+  </div>;
   const repository=<div className="text-xs">
-    <div className="space-y-2 p-3">
+    <div className="px-3 pt-2">
       {repositorySelector}
-
-      {workspacePath?<p className="opacity-60">{saved.length?'CSV updates on save. Edit here or import changes.':'CSV created when the first primer is saved.'}</p>:
-        <button className="underline" onClick={chooseFolder}>Choose workspace folder for {csvPath}</button>}
+      {!workspacePath&&<button className="text-[11px] underline" onClick={chooseFolder}>Choose workspace folder for {csvPath}</button>}
     </div>
                 <PrimerLibrary key={repositoryId??'global'}
                   doc={doc}
@@ -584,18 +584,7 @@ export default function App() {
         <span className="pl-3 text-[13px] font-semibold tracking-tight">Ligate</span>
         <MenuBar menus={menus} />
         <div className="flex shrink-0 gap-0.5 border-l border-white/20 pl-2">
-          {(['Undo','Redo'] as const).map(label=>{
-            const undo=label==='Undo';
-            return <button key={label} aria-label={label} title={undo?'Undo (Ctrl/⌘ Z)':'Redo (Ctrl/⌘ Shift Z)'}
-              className="rounded p-1.5 enabled:hover:bg-white/15 disabled:opacity-30"
-              disabled={undo?!store.canUndo():!store.canRedo()}
-              onMouseDown={e=>e.preventDefault()} onClick={undo?store.undo:store.redo}>
-              <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden fill="none" stroke="currentColor"
-                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={undo?'':'-scale-x-100'}>
-                <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 5 5v3"/>
-              </svg>
-            </button>;
-          })}
+          {!note && <HistoryButtons/>}
         </div>
         <ProjectLocation trigger={folderTrigger} onPath={setWorkspacePath}/>
       </header>
@@ -1059,8 +1048,7 @@ export default function App() {
             });
           }}
           onApply={(start, end, bases) => {
-            if (bases === '') store.replaceBases(start, end, '');
-            else store.replaceBases(start, end, bases);
+            store.replaceBases(start,end,bases);
           }}
         />
       )}
@@ -1101,7 +1089,7 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
   onCreateAnnotation: () => void;
   onCreatePrimer: (strand: Strand) => void;
   onType: (bases: string) => void;
-  onDelete: (direction: 'backward' | 'forward') => void;
+  onDelete: (direction: 'backward' | 'forward' | 'cut') => void;
 }) {
   const store = useStore();
   const cutSites = store.cutSites();

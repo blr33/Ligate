@@ -1,3 +1,4 @@
+import { useStore } from '../state/store';
 import { NoteTable } from './NoteTable';
 import { dateLabel, NoteOutput } from './NotePrint';
 import { RichText, TextTools } from './RichText';
@@ -337,6 +338,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
+  const [selecting,setSelecting]=useState(false);
   const [checked,setChecked] = useState<string[]>([]);
   const [output,setOutput] = useState<{blocks:NoteBlock[]; partial:boolean; fragment?:string} | null>(null);
   const [notice,setNotice] = useState('');
@@ -365,7 +367,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
     }
     const blocks = entry.blocks.filter(b=>checked.includes(b.id));
     if (blocks.length) setOutput({blocks,partial});
-    else setNotice('Highlight text within one text block or check the blocks to print.');
+    else setSelecting(true);
   }
   useEffect(()=>{
     function shortcut(e:KeyboardEvent) {
@@ -384,7 +386,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
   const setBlocks = (change: (blocks: NoteBlock[]) => NoteBlock[]) =>
     onChange((n) => ({ ...n, blocks: change(n.blocks) }));
 
-  const [menu,setMenu]=useState<'insert'|'file'|null>(null);
+  const [menu,setMenu]=useState<'insert'|'file'|'more'|'color'|null>(null);
   const bar=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     function away(e:PointerEvent){if(!bar.current?.contains(e.target as Node))setMenu(null);}
@@ -407,19 +409,20 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
   const pop='absolute left-0 top-full z-30 mt-1 w-48 rounded-md border border-current/10 bg-white py-1 shadow-lg dark:bg-navy-700';
   return (
     <div className="flex h-full flex-col">
-      <div ref={bar} className="flex flex-wrap items-center gap-2 border-b border-current/10 px-3 py-1 text-xs">
+      <div ref={bar} className="flex flex-wrap items-center gap-1 border-b border-current/10 px-3 py-1.5 text-sm">
         <div className="relative">
-          <button className="rounded px-2 py-1 hover:bg-current/5" aria-label="Note actions" aria-expanded={menu==='file'}
-            onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='file'?null:'file')}>File ▾</button>
+          <button className="rounded px-2 py-1 hover:bg-current/5" data-hint="Print note (⌘P) · Save note (⌘S)" aria-label="Note actions" aria-expanded={menu==='file'}
+            onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='file'?null:'file')} title="Save or print"><svg className="inline-block" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden><path d="M5 7V2h10v5M5 14H2V7h16v7h-3M5 11h10v7H5z"/></svg> ▾</button>
           {menu==='file' && <div className={pop} onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(null)}>
-            <button className={row} onClick={()=>saveNote(entry)}>Save note</button>
-            <button className={row} onClick={()=>preview(false)}>Print note</button>
-            <button className={row} onClick={()=>preview(true)}>Print selection{checked.length?' ('+checked.length+')':''}</button>
-            <p className="px-3 py-1 text-[11px] opacity-60">Save HTML from print preview</p>
+            <button className={row} data-hint="Save note (⌘S)" onClick={()=>saveNote(entry)}>Save note</button>
+            <button className={row} data-hint="Print note (⌘P)" onClick={()=>preview(false)}>Print note</button>
+            <button className={row} data-hint="Print selection (⌘⇧P)" onClick={()=>preview(true)}>Print selection{checked.length?' ('+checked.length+')':''}</button>
+
           </div>}
         </div>
+        <HistoryButtons/>
         <div className="relative">
-          <button className="rounded px-2 py-1 hover:bg-current/5" aria-label="Insert" aria-expanded={menu==='insert'}
+          <button className="rounded px-2 py-1 font-semibold hover:bg-current/5" aria-label="Insert" aria-expanded={menu==='insert'}
             onClick={()=>setMenu(menu==='insert'?null:'insert')}>Insert ▾</button>
           {menu==='insert' && <div className={pop}>
           <button className={row} onClick={()=>{
@@ -458,17 +461,25 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
         </select>
           </div>}
         </div>
-        <TextTools area={area}/>
+        <TextTools area={area} menu={menu} setMenu={setMenu}/>
       </div>
+      {selecting&&<div className="flex items-center gap-3 bg-teal/10 px-4 py-2 text-xs">
+        Choose blocks to print
+        <button className="ml-auto" onClick={()=>{setSelecting(false);setChecked([]);}}>Cancel</button>
+        <button className="font-medium disabled:opacity-45" disabled={!checked.length} onClick={()=>{
+          setOutput({blocks:entry.blocks.filter(b=>checked.includes(b.id)),partial:true});
+          setSelecting(false);setChecked([]);
+        }}>Print selected blocks ({checked.length})</button>
+      </div>}
       {notice && <p role="status" className="px-4 pt-2 text-xs">{notice}</p>}
       {output && <NoteOutput entry={{...entry,blocks:output.blocks}} links={linked.map(l=>l.name)}
         fragment={output.fragment} partial={output.partial} close={()=>setOutput(null)}/>}
       <div ref={area} className="min-h-0 flex-1 overflow-auto px-2 py-6">
-        <div className="mx-auto max-w-5xl pb-32">
-          <div className="mx-7 mb-4 flex items-center gap-2 border-b border-teal/70">
+        <div className="mx-auto max-w-5xl px-[5%] pt-3 pb-32">
+          <div className="mr-7 mb-4 flex items-center gap-2 border-b border-teal/70">
             <svg width="19" height="22" viewBox="0 0 18 22" fill="currentColor" className="shrink-0 opacity-30" aria-hidden><path d="M2 1h8v6h6v14H2zM11 1l5 5h-5z"/></svg>
             <input aria-label="Entry title" title={'Started '+formatWhen(entry.createdAt)+' · Edited '+formatWhen(entry.updatedAt)}
-              className="min-w-0 flex-1 bg-transparent text-[26px] font-semibold tracking-tight outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[32px] font-semibold tracking-tight outline-none"
               value={entry.name} placeholder="Untitled entry" onChange={e=>onChange(n=>({...n,name:e.target.value}))}/>
           </div>
           {entry.attachment&&<button className="mx-7 mb-4 text-sm text-teal hover:underline" onClick={()=>{
@@ -495,8 +506,8 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
           </div>}
         {entry.blocks.map((block, index) => (
           <div key={block.id} data-block className="group/block flex items-start gap-3.5">
-          <input type="checkbox" className="mt-2 accent-teal opacity-0 checked:opacity-100 focus:opacity-100 group-hover/block:opacity-70" aria-label={'Select block '+(index+1)}
-            checked={checked.includes(block.id)} onChange={e=>setChecked(e.target.checked ? [...checked,block.id] : checked.filter(id=>id!==block.id))}/>
+          {selecting&&<input type="checkbox" className="mt-2 accent-teal" aria-label={'Select block '+(index+1)}
+            checked={checked.includes(block.id)} onChange={e=>setChecked(e.target.checked ? [...checked,block.id] : checked.filter(id=>id!==block.id))}/>}
           <BlockEditor
             block={block}
             onChange={(next) => setBlocks((blocks) => blocks.map((b) => (b.id === block.id ? next : b)))}
@@ -731,4 +742,22 @@ export function ImportDialog({ onClose, onImport }: {
       />
     </Modal>
   );
+}
+
+export function HistoryButtons(){
+  const store=useStore();
+  return <>
+          {(['Undo','Redo'] as const).map(label=>{
+            const undo=label==='Undo';
+            return <button key={label} aria-label={label} data-hint={undo?'Undo (⌘Z)':'Redo (⌘⇧Z)'}
+              className="rounded p-1.5 enabled:hover:bg-current/10 disabled:opacity-30"
+              disabled={undo?!store.canUndo():!store.canRedo()}
+              onMouseDown={e=>e.preventDefault()} onClick={undo?store.undo:store.redo}>
+              <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={undo?'':'-scale-x-100'}>
+                <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 5 5v3"/>
+              </svg>
+            </button>;
+          })}
+  </>;
 }

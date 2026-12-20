@@ -55,3 +55,7 @@ body {
 }
 
 :root:not(.dark) [data-selection-fill] { mix-blend-mode: multiply; }
+.note-text h4 { font-size: 1.1em; font-weight: 600; }
+.note-text ul[data-checklist] { list-style: none; padding-left: 1em; }
+.note-text li > input[type=checkbox] { margin-right: .5em; accent-color: var(--color-teal); cursor: pointer; }
+.note-text blockquote { margin-left: 2em; border: 0; padding: 0; }

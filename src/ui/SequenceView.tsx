@@ -33,7 +33,7 @@ interface Props {
   onPlaceCursor?: (position: number | null) => void;
   /** Bases typed or pasted: they replace the selection, or go in at the cursor. */
   onType?: (bases: string) => void;
-  onDelete?: (direction: 'backward' | 'forward') => void;
+  onDelete?: (direction: 'backward' | 'forward' | 'cut') => void;
   onCreateAnnotation?: () => void;
   onCreatePrimer?: (strand: Strand) => void;
   onMessage?: (message: string | null) => void;
@@ -236,7 +236,10 @@ export default function SequenceView({
         e.stopPropagation();
         anchor.current = 0;
         if (length > 0) onSelect({ start: 0, end: length, strand: 1 });
-      } else if (lower === 'c' || lower === 'x' || lower === 'v') {
+      } else if(lower==='x'){
+        e.preventDefault();e.stopPropagation();
+        if(selected&&editable)onDelete?.('cut');
+      } else if (lower === 'c' || lower === 'v') {
         // The system's copy, cut and paste events do the work; keep the menu
         // shortcuts, which copy or open a dialog, from running as well.
         e.stopPropagation();
@@ -408,9 +411,7 @@ export default function SequenceView({
         onCut={(e) => {
           e.preventDefault();
           if (selected === '' || !editable) return;
-          e.clipboardData.setData('text/plain', selected);
-          onDelete?.('backward');
-          onMessage?.(`Cut ${formatBases(selected.length)} bases.`);
+          onDelete?.('cut');
         }}
         onPaste={(e) => {
           e.preventDefault();
@@ -511,10 +512,7 @@ export default function SequenceView({
           hasSelection={selection !== null}
           editable={editable}
           onClose={() => { setMenu(null); focusInput(); }}
-          onCut={() => {
-            copyText(selected, `${formatBases(selected.length)} bases`);
-            onDelete?.('backward');
-          }}
+          onCut={()=>onDelete?.('cut')}
           onCopy={() => copyText(selected, `${formatBases(selected.length)} bases`)}
           onCopySpecial={(form) => copyText(copySpecial(selected, form, selectionName), COPY_SPECIAL_LABELS[form].toLowerCase())}
           onPaste={async () => {

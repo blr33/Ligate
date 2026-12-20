@@ -194,7 +194,7 @@ test('Option shortcuts copy, cut, paste and focus search without bypassing edit 
   await expect(page.getByText('Copied to clipboard: ATG')).toBeVisible();
   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('ATG');
   await page.keyboard.press('Alt+x');
-  await expect(page.getByRole('dialog',{name:/Delete 3 bases/})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:/Cut bases/})).toBeVisible();
   await page.keyboard.press('Escape');
   await codon.click();
   await page.keyboard.press('Alt+v');

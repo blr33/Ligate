@@ -310,19 +310,20 @@ export function ImportOligosDialog({ initial,existing,onClose, onImport }: {
       }
     >
       <RepositoryDestination/>
-      <label className={buttonClass+' mb-2 inline-block cursor-pointer'}>Browse CSV or TSV…
-        <input className="sr-only" type="file" accept=".csv,.tsv,.txt" onChange={e=>{
-          const file=e.target.files?.[0];if(file)void read(file);e.target.value='';
-        }}/>
-      </label>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span>Paste two columns from Excel or Google Sheets. Headers are optional.</span>
+        <label className="cursor-pointer font-medium underline">Browse CSV or TSV
+          <input className="sr-only" type="file" accept=".csv,.tsv,.txt" onChange={e=>{
+            const file=e.target.files?.[0];if(file)void read(file);e.target.value='';
+          }}/>
+        </label>
+      </div>
       {error&&<p role="alert">{error}</p>}
-      <p className="mb-3 opacity-65">
-        Paste a table of primers, or drop a .csv or .tsv file below. Copying cells straight out of
-        Excel or Google Sheets works, because a spreadsheet pastes as tab-separated text. A header
-        row naming the columns is used when there is one.
-      </p>
+      <div className="grid grid-cols-[10rem_1fr] rounded-t border border-b-0 border-current/20 bg-current/5 font-medium">
+        <span className="border-r border-current/15 px-2 py-1">Name</span><span className="px-2 py-1">Sequence (5′ → 3′)</span>
+      </div>
       <textarea
-        className={`${inputClass} h-24 font-mono`}
+        className={`${inputClass} h-24 rounded-t-none font-mono [tab-size:10rem]`}
         aria-label="Primer table"
         autoFocus
         value={text}
@@ -331,7 +332,7 @@ export function ImportOligosDialog({ initial,existing,onClose, onImport }: {
           const file = e.dataTransfer.files[0];
           if (file) { e.preventDefault(); e.stopPropagation();void read(file); }
         }}
-        placeholder={'Name,Sequence,Notes\nM13 fwd,GTAAAACGACGGCCAGT,sequencing'}
+        placeholder="Paste cells here or drop a file"
       />
       {text.trim() !== '' && (
         <div className="mt-3">
@@ -457,33 +458,22 @@ export function PrimerLibrary({ doc, oligos, onUse, onChange, onRemove, onAdd, o
     >
       <header className="flex flex-wrap items-center gap-2 px-3 py-2">
         {expanded&&<div className="w-full"><RepositoryDestination/></div>}
-        <h2 className="font-medium">Primer repository</h2>
+        <input className="min-w-20 flex-1 rounded border border-current/15 bg-transparent px-2 py-1 text-xs outline-none focus:border-teal"
+          placeholder="Search primers" aria-label="Search primers" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <button className={primaryButtonClass} onClick={()=>onImportText('')}>Bulk upload</button>
         <button aria-label={expanded?'Restore repository size':'Expand repository'} className="px-1 text-base" onClick={()=>setExpanded(!expanded)}>{expanded?'↙':'↗'}</button>
-        <span className="opacity-55">{`${oligos.length} kept`}</span>
-        <input
-          className="ml-auto w-40 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
-          placeholder="Search primers"
-          aria-label="Search primers"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button
-          className="rounded border border-current/20 px-2 py-1 text-[12px] hover:bg-current/10"
-          onClick={() => usePreferences.setState({dates:!showAdded})}
-        >
-          {showAdded ? 'Hide dates' : 'Show dates'}
-        </button>
-        <button className="font-medium hover:underline" onClick={()=>onImportText('')}>Bulk import</button>
-        <button
-          className="hover:underline disabled:opacity-40"
-          disabled={oligos.length === 0}
-          onClick={onExport}
-        >
-          Export CSV
-        </button>
+        <details className="relative" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}
+          onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
+          <summary className="cursor-pointer list-none p-1" aria-label="Repository actions">•••</summary>
+          <div className="absolute right-0 z-20 grid w-32 rounded border border-current/10 bg-white p-1 shadow-lg dark:bg-navy-700"
+            onClick={e=>e.currentTarget.closest('details')!.open=false}>
+            <button className="p-2 text-left hover:bg-current/5" onClick={()=>usePreferences.setState({dates:!showAdded})}>
+              {showAdded?'Hide dates':'Show dates'}
+            </button>
+            <button className="p-2 text-left hover:bg-current/5 disabled:opacity-40" disabled={!oligos.length} onClick={onExport}>Export CSV</button>
+          </div>
+        </details>
       </header>
-
-      <p className="px-3 pb-2 text-[11px] opacity-65">Edit cells directly. Paste a range or drop a CSV or TSV to preview new rows.</p>
       {error&&<p className="px-3 py-1 text-red-600" role="alert">{error}</p>}
       <div className="max-h-[55vh] overflow-auto border-y border-current/15">
       <table aria-label="Primer spreadsheet" className="w-full border-separate border-spacing-0 text-[12px] [&_td]:border-b [&_td]:border-r [&_td]:border-current/10 [&_input]:h-8 [&_input]:px-2 [&_input]:outline-none [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal">
@@ -592,12 +582,9 @@ export function PrimerLibrary({ doc, oligos, onUse, onChange, onRemove, onAdd, o
       </table>
       </div>
 
-      {oligos.length === 0 && (
-        <p className="px-3 py-2 opacity-60">
-          Type a primer into the last row, or drop a .csv or .tsv file of names and sequences anywhere on this table.
-          Columns are worked out from the header, or from which one holds bases.
-        </p>
-      )}
+      <footer className="flex gap-2 px-3 py-2 text-xs opacity-65">
+        <span>Primer repository</span> · <span>{oligos.length} kept</span>
+      </footer>
     </section>
   );
 }

@@ -18,23 +18,24 @@ test('paste a spreadsheet, review duplicates and edit extra columns',async({page
   await expect(page.getByLabel('Template of Row3')).toBeFocused();
   await page.getByLabel('Notes of Row1').fill('Revised');
   const download=page.waitForEvent('download');
+  await page.getByLabel('Repository actions').click();
   await page.getByRole('button',{name:'Export CSV',exact:true}).click();
   const csv=readFileSync(await (await download).path(),'utf8');
   expect(csv).toContain('Name,Sequence,Notes,Template');
   expect(csv).toContain('Row1,ACGTACGTACGT,Revised,Updated');
-  await page.getByText('Bulk import',{exact:true}).click();
+  await page.getByText('Bulk upload',{exact:true}).click();
   await dialog.locator('input[type=file]').setInputFiles({name:'extra.csv',mimeType:'text/csv',buffer:Buffer.from('Name,Sequence\nNew,CCCCAAAAGGGG')});
   await dialog.getByText('Import 1 primer',{exact:true}).click();
   await expect(page.getByLabel('Name of New',{exact:true})).toBeVisible();
 });
 
-test('icon tooltips appear after one second and dismiss on departure',async({page})=>{
+test('icon tooltips appear after 300 ms and dismiss on departure',async({page})=>{
   await page.goto('/');
   const tip=page.getByRole('tooltip');
   await page.getByRole('button',{name:'Primer repository',exact:true}).hover();
-  await page.waitForTimeout(550);
+  await page.waitForTimeout(80);
   await expect(tip).toHaveCount(0);
-  await expect(tip).toHaveText('Primer repository',{timeout:1200});
+  await expect(tip).toHaveText('Primer repository',{timeout:800});
   await page.getByRole('button',{name:'Annotations',exact:true}).hover();
   await expect(tip).toHaveCount(0);
   await expect(tip).toHaveText('Annotations');
@@ -66,4 +67,16 @@ test('dark mode changes actual colors, persists and respects search defaults',as
   await page.keyboard.press('Alt+f');
   await expect(page.getByRole('button',{name:'Files',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByLabel('Search in',{exact:true})).toHaveValue('current');
+});
+
+test('bulk upload accepts two clipboard columns without a header',async({page,context})=>{
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Primer repository',exact:true}).click();
+  await page.getByText('Bulk upload',{exact:true}).click();
+  await page.evaluate(()=>navigator.clipboard.writeText('AAAAAAAA\tACGT\nSecond\tGCTTA'));
+  await page.getByLabel('Primer table').press('Control+v');
+  await page.getByText('Import 2 primers',{exact:true}).click();
+  await expect(page.getByLabel('Name of AAAAAAAA')).toHaveValue('AAAAAAAA');
+  await expect(page.getByLabel('Name of Second')).toHaveValue('Second');
 });

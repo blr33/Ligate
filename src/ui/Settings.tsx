@@ -6,11 +6,11 @@ import type {SearchMode} from '../core/search';
 
 const key='ligate.preferences.v1';
 const defaults={
-  hints:true, delay:1000, preview:true, shortcuts:true,
+  hints:true, delay:300, preview:true, shortcuts:true,
   search:'All' as SearchMode, currentFile:false, dates:true
 };
 const modes:SearchMode[]=['All','Files','Features','Bases'];
-const delays=[250,500,1000,1500,2000];
+const delays=[250,300,500,1000,1500,2000];
 const displayKeys=['linearSplit','showEnzymes','onlyUniqueCutters','showFrames'] as const;
 const trackKeys=Object.keys(defaultTracks) as Track[];
 function restore(){
@@ -21,7 +21,7 @@ function restore(){
     for(const name of ['hints','preview','shortcuts','currentFile','dates'] as const)
       if(typeof data[name]==='boolean')prefs[name]=data[name];
     if(modes.includes(data.search))prefs.search=data.search;
-    if(delays.includes(data.delay))prefs.delay=data.delay;
+    if(delays.includes(data.delay) && (data.delay!==1000 || data.hintVersion===2))prefs.delay=data.delay;
     const tracks={...defaultTracks};
     for(const name of trackKeys)if(typeof data.tracks?.[name]==='boolean')tracks[name]=data.tracks[name];
     const display=Object.fromEntries(displayKeys.filter(k=>typeof data[k]==='boolean').map(k=>[k,data[k]]));
@@ -47,7 +47,7 @@ export function Settings({children}:{children:ReactNode}){
   useEffect(()=>{
     const {tracks,theme,showFrames,onlyUniqueCutters,showEnzymes,linearSplit}=useStore.getState();
     try{
-      localStorage.setItem(key,JSON.stringify({...prefs,tracks,theme,showFrames,onlyUniqueCutters,showEnzymes,linearSplit}));
+      localStorage.setItem(key,JSON.stringify({...prefs,hintVersion:2,tracks,theme,showFrames,onlyUniqueCutters,showEnzymes,linearSplit}));
       setError(false);
     }catch{setError(true);}
   },[prefs,state.tracks,state.theme,state.showFrames,state.onlyUniqueCutters,state.showEnzymes,state.linearSplit]);
