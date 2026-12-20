@@ -150,3 +150,7 @@ Undo and Redo in the top bar cover edits, selections, display options, zoom, rot
 - Each map has its own zoom slider, buttons and pinch support. Click the percentage to reset. Scroll to rotate a plasmid. At 200% the circle becomes an arc centered on the selected range. Zoom further to see individual bases. Scroll through the arc to move across the origin. Shift-scroll to pan a zoomed view.
 - Hover over a primer to see details. Click to pin its card, then click its name to open the panel. **Attach from sheet** shows the source, destination, and a searchable grid. Extra spreadsheet columns are for review only.
 - Under **Alignments → Create alignment**, drop files or browse. Compare sequences can combine imported files and project records.
+
+### Moving a workspace
+
+Wait for **Saved** and close Ligate before moving the workspace. Keep its index and versions directory with it. Choose the new location in File Explorer. If you reorganized individual files externally, Ligate checks missing paths against record IDs on reopen. It stops if a record is missing or ambiguous. For details see [moving and renaming](FILE_FORMAT.md#moving-and-renaming).

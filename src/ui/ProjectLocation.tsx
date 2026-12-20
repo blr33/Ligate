@@ -105,7 +105,8 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
       const next=new Project(target);
       const contents=await next.open();
       if(contents && dirty.current)throw Error('Unsaved changes. Choose a new empty folder to save a copy before opening another project.');
-      if(contents&&!window.confirm('Open the project in '+target.name+' and replace the current workspace?'))return;
+      const recovered=next.relocated?'Found '+next.relocated+' moved or renamed record'+(next.relocated===1?'':'s')+'. Update the index and open this workspace?':'Open this workspace and replace the current view?';
+      if(contents&&!window.confirm((target.name||'Workspace')+'\n'+recovered))return;
       window.clearTimeout(timer.current);
       suspended.current=true;
       if(contents)useStore.getState().loadProject(contents);

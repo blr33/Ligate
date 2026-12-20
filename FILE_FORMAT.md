@@ -68,3 +68,16 @@ Use File Explorer for moves and renames so the index stays consistent. A standal
 The reader accepts earlier records without format or version fields and earlier version-1 workspace indexes without a format field. Unchanged legacy files keep their original bytes. Readers should preserve unknown optional fields. Stop before writing when the format or version is unsupported. Introduce a new version for incompatible changes and keep a migration path for old files.
 
 See [record definitions](src/core/types.ts), [record serialization](src/core/recordFile.ts) and [workspace I/O](src/ui/projectFiles.ts).
+
+## Moving and renaming
+
+The directory tree determines where files live. The index remembers their last relative paths, names of managed folders, and relationships. The record ID inside a file identifies it across moves. No absolute workspace path or per-folder sidecar is needed.
+
+- **Move the whole workspace.** Wait for Saved, close Ligate, move the directory including its index and versions, then choose the new directory in File Explorer.
+- **Move files or folders inside the workspace.** Use File Explorer for immediate changes. For external moves, close Ligate first and reopen the workspace afterward. Ligate checks indexed paths first. When one is missing, it searches the chosen workspace for a unique record with the same ID. It excludes version snapshots and nested workspaces. Confirm the updated paths before saving. Changing a filename externally leaves the record title intact.
+- **Copy a record.** Use Duplicate or Copy to so the copy gets a new ID. Ordinary filesystem copies retain the same ID. If multiple candidates match a missing record, move the extras outside the workspace before reopening.
+- **Missing records.** If a record is outside the workspace, return it before reopening. Ligate does not search outside the chosen directory or silently substitute an older version. A different record occupying an indexed path stops the open.
+- **Folders.** Ligate keeps folder IDs for unchanged paths and infers moved folders from their records where possible. An empty directory moved externally has no record identifying it. Recreate that folder in Ligate if needed. A project moved under another folder becomes an ordinary folder.
+- **Other files.** Unregistered files are left alone. Renaming a folder inside Ligate moves the managed records. Unrelated files stay at their original paths. The old directory is removed only if empty. Use a dedicated empty directory for a new workspace.
+
+There is no live filesystem watcher. External edits during a session can cause a save conflict. Save a recovery copy to a new empty directory before reconciling concurrent changes. A workspace is a multi-file format. Always back it up as a unit.
