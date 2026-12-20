@@ -370,6 +370,12 @@ test('creates a notebook entry and a protein from the New dialog', async ({ page
   await page.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByLabel('Entry title')).toHaveValue('Day 1 digest');
   await page.getByLabel('Entry text').fill('Cut pDemo with EcoRI.');
+  await page.getByRole('button', { name: 'Add table' }).click();
+  await page.getByLabel('Table caption').fill('Digest checks');
+  await page.getByLabel('Column 1 heading').fill('Lane');
+  await page.getByLabel('Row 1, Lane').fill('1');
+  await page.getByRole('button', { name: 'Add row' }).click();
+  await expect(page.getByLabel('Row 3, Lane')).toBeVisible();
 
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.getByRole('button', { name: /^Protein/ }).click();

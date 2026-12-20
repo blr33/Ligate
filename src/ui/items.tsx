@@ -8,7 +8,8 @@ import { normalizeSeq, subsequence, translate } from '../core/sequence';
 import { findOrfs } from '../core/orf';
 import {
   isDna, isNotebook, isProtein, MOLECULE_LABELS, moleculeOf,
-  type DnaSequence, type Item, type MoleculeType, type NotebookEntry, type ProteinSequence, type Strand,
+  type DnaSequence, type Item, type MoleculeType, type NoteBlock, type NotebookEntry,
+  type ProteinSequence, type Strand,
 } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
@@ -332,6 +333,11 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
     .map((id) => linkable.find((i) => i.id === id))
     .filter((i) => i !== undefined);
 
+  const setBlocks = (change: (blocks: NoteBlock[]) => NoteBlock[]) =>
+    onChange((n) => ({ ...n, blocks: change(n.blocks) }));
+
+  const addBlock = (block: NoteBlock) => setBlocks((blocks) => [...blocks, block]);
+
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-current/10 px-4 py-2">
@@ -342,7 +348,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
           onChange={(e) => onChange((n) => ({ ...n, name: e.target.value }))}
         />
         <p className="mt-0.5 text-[11px] opacity-55">
-          {`Started ${formatWhen(entry.createdAt)} · last changed ${formatWhen(entry.updatedAt)}`}
+          {`Started ${formatWhen(entry.createdAt)} \u00b7 last changed ${formatWhen(entry.updatedAt)}`}
         </p>
       </div>
 
@@ -376,14 +382,167 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
         </select>
       </div>
 
-      <textarea
-        className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-[13px] leading-6 outline-none"
-        aria-label="Entry text"
-        placeholder="What you did, what you saw, and what you concluded."
-        value={entry.body}
-        onChange={(e) => onChange((n) => ({ ...n, body: e.target.value }))}
-      />
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        {entry.blocks.map((block, index) => (
+          <BlockEditor
+            key={block.id}
+            block={block}
+            onChange={(next) => setBlocks((blocks) => blocks.map((b) => (b.id === block.id ? next : b)))}
+            onRemove={entry.blocks.length > 1
+              ? () => setBlocks((blocks) => blocks.filter((b) => b.id !== block.id))
+              : undefined}
+            onMoveUp={index > 0 ? () => setBlocks((blocks) => swap(blocks, index, index - 1)) : undefined}
+          />
+        ))}
+        <div className="flex gap-2 pt-1">
+          <button className={buttonClass} onClick={() => addBlock({ id: newBlockId(), kind: 'text', text: '' })}>
+            Add text
+          </button>
+          <button className={buttonClass} onClick={() => addBlock(emptyTable())}>Add table</button>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function swap<T>(list: T[], a: number, b: number): T[] {
+  const out = [...list];
+  const first = out[a] as T;
+  out[a] = out[b] as T;
+  out[b] = first;
+  return out;
+}
+
+let blockCounter = 0;
+function newBlockId(): string {
+  blockCounter += 1;
+  return `block_${Date.now().toString(36)}_${blockCounter.toString(36)}`;
+}
+
+function emptyTable(): NoteBlock {
+  return {
+    id: newBlockId(),
+    kind: 'table',
+    caption: 'Results',
+    header: ['Sample', 'Reading', 'Notes'],
+    rows: [['', '', ''], ['', '', '']],
+  };
+}
+
+function BlockEditor({ block, onChange, onRemove, onMoveUp }: {
+  block: NoteBlock;
+  onChange: (block: NoteBlock) => void;
+  onRemove?: (() => void) | undefined;
+  onMoveUp?: (() => void) | undefined;
+}) {
+  return (
+    <div className="group relative mb-3">
+      <div className="absolute top-0 right-0 flex gap-1 opacity-0 group-hover:opacity-70">
+        {onMoveUp && <button className="px-1 text-[11px]" aria-label="Move up" onClick={onMoveUp}>↑</button>}
+        {onRemove && <button className="px-1 text-[11px]" aria-label="Remove block" onClick={onRemove}>×</button>}
+      </div>
+      {block.kind === 'text' ? (
+        <textarea
+          className="min-h-20 w-full resize-y bg-transparent text-[13px] leading-6 outline-none"
+          aria-label="Entry text"
+          placeholder="What you did, what you saw, and what you concluded."
+          value={block.text}
+          onChange={(e) => onChange({ ...block, text: e.target.value })}
+        />
+      ) : (
+        <TableBlock block={block} onChange={onChange} />
+      )}
+    </div>
+  );
+}
+
+const cellClass = 'w-full bg-transparent px-2 py-1 text-[12px] outline-none focus:bg-teal/10';
+
+function TableBlock({ block, onChange }: {
+  block: Extract<NoteBlock, { kind: 'table' }>;
+  onChange: (block: NoteBlock) => void;
+}) {
+  const setCell = (row: number, column: number, value: string) =>
+    onChange({
+      ...block,
+      rows: block.rows.map((r, i) => (i === row ? r.map((c, j) => (j === column ? value : c)) : r)),
+    });
+
+  const addRow = () => onChange({ ...block, rows: [...block.rows, block.header.map(() => '')] });
+  const addColumn = () => onChange({
+    ...block,
+    header: [...block.header, `Column ${block.header.length + 1}`],
+    rows: block.rows.map((r) => [...r, '']),
+  });
+  const removeRow = (index: number) => onChange({ ...block, rows: block.rows.filter((_, i) => i !== index) });
+  const removeColumn = (index: number) => onChange({
+    ...block,
+    header: block.header.filter((_, i) => i !== index),
+    rows: block.rows.map((r) => r.filter((_, i) => i !== index)),
+  });
+
+  return (
+    <figure className="rounded border border-current/15">
+      <input
+        className="w-full border-b border-current/10 bg-transparent px-2 py-1 text-[12px] font-medium outline-none"
+        aria-label="Table caption"
+        value={block.caption}
+        onChange={(e) => onChange({ ...block, caption: e.target.value })}
+      />
+      <table className="w-full table-fixed">
+        <thead>
+          <tr className="bg-current/5">
+            {block.header.map((cell, column) => (
+              <th key={column} className="border-r border-current/10 p-0 text-left last:border-r-0">
+                <span className="flex items-center">
+                  <input
+                    className={`${cellClass} font-medium`}
+                    aria-label={`Column ${column + 1} heading`}
+                    value={cell}
+                    onChange={(e) => onChange({
+                      ...block,
+                      header: block.header.map((h, i) => (i === column ? e.target.value : h)),
+                    })}
+                  />
+                  {block.header.length > 1 && (
+                    <button className="px-1 opacity-30 hover:opacity-100"
+                            aria-label={`Remove column ${column + 1}`}
+                            onClick={() => removeColumn(column)}>×</button>
+                  )}
+                </span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row, rowIndex) => (
+            <tr key={rowIndex} className="border-t border-current/10">
+              {row.map((cell, column) => (
+                <td key={column} className="border-r border-current/10 p-0 last:border-r-0">
+                  <span className="flex items-center">
+                    <input
+                      className={cellClass}
+                      aria-label={`Row ${rowIndex + 1}, ${block.header[column] ?? `column ${column + 1}`}`}
+                      value={cell}
+                      onChange={(e) => setCell(rowIndex, column, e.target.value)}
+                    />
+                    {column === row.length - 1 && block.rows.length > 1 && (
+                      <button className="px-1 opacity-30 hover:opacity-100"
+                              aria-label={`Remove row ${rowIndex + 1}`}
+                              onClick={() => removeRow(rowIndex)}>×</button>
+                    )}
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <figcaption className="flex gap-2 border-t border-current/10 px-2 py-1 text-[11px]">
+        <button className="opacity-65 hover:opacity-100" onClick={addRow}>Add row</button>
+        <button className="opacity-65 hover:opacity-100" onClick={addColumn}>Add column</button>
+      </figcaption>
+    </figure>
   );
 }
 

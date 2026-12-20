@@ -70,13 +70,17 @@ export interface ProteinSequence {
   translatedFrom?: { documentId: string; documentName: string; start: number; end: number; strand: Strand };
 }
 
-/** A notebook entry: dated free text, with the items it refers to. */
+/** One block of a notebook entry: a run of text, or a table of results. */
+export type NoteBlock =
+  | { id: string; kind: 'text'; text: string }
+  | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][] };
+
+/** A notebook entry: dated text and tables, with the items it refers to. */
 export interface NotebookEntry {
   id: string;
   kind: 'notebook';
   name: string;
-  /** Plain text. Lines beginning with `#` are shown as headings. */
-  body: string;
+  blocks: NoteBlock[];
   createdAt: string;
   updatedAt: string;
   /** Ids of sequences this entry is about. */

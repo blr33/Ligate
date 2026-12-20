@@ -75,7 +75,7 @@ interface AppState {
   openDocument: (doc: DnaSequence) => void;
   createSequence: (name: string, molecule: MoleculeType, seq?: string) => DnaSequence;
   createProtein: (protein: Omit<ProteinSequence, 'id' | 'kind' | 'features' | 'history'> & Partial<Pick<ProteinSequence, 'features' | 'history'>>) => ProteinSequence;
-  createNote: (name: string, body?: string, links?: string[]) => NotebookEntry;
+  createNote: (name: string, text?: string, links?: string[]) => NotebookEntry;
   updateProtein: (id: string, change: (p: ProteinSequence) => ProteinSequence) => void;
   updateNote: (id: string, change: (n: NotebookEntry) => NotebookEntry) => void;
   closeItem: (id: string) => void;
@@ -230,9 +230,17 @@ export const useStore = create<AppState>((set, get) => ({
     return made;
   },
 
-  createNote: (name, body = '', links = []) => {
+  createNote: (name, text = '', links = []) => {
     const now = new Date().toISOString();
-    const entry: NotebookEntry = { id: newId('note'), kind: 'notebook', name, body, links, createdAt: now, updatedAt: now };
+    const entry: NotebookEntry = {
+      id: newId('note'),
+      kind: 'notebook',
+      name,
+      blocks: [{ id: newId('block'), kind: 'text', text }],
+      links,
+      createdAt: now,
+      updatedAt: now,
+    };
     set((s) => ({
       notes: [...s.notes, entry], activeId: entry.id, selection: null, view: 'entry',
       folderOf: inheritFolder(s, entry.id),
