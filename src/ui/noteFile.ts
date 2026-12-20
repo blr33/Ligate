@@ -17,7 +17,7 @@ function valid(b: NoteBlock) {
   switch (b.kind) {
     case 'text': return typeof b.text === 'string' && (b.html === undefined || typeof b.html === 'string');
     case 'date': return typeof b.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(b.date);
-    case 'image': return typeof b.caption === 'string' && typeof b.src === 'string' &&
+    case 'image': return (b.width===undefined||(Number.isSafeInteger(b.width)&&b.width>0)) && typeof b.caption === 'string' && typeof b.src === 'string' &&
       /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(b.src);
     case 'table': return typeof b.caption === 'string' && strings(b.header) && b.header.length &&
       Array.isArray(b.rows) && b.rows.every(r=>strings(r) && r.length === b.header.length) &&

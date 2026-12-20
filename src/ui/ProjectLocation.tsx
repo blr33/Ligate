@@ -16,6 +16,11 @@ function preferences(){
   return {enabled:true,delay:500};
 }
 const recoveryKey='ligate.recovery.v1';
+const setupKey='ligate.workspaceSetup.v1';
+function needsSetup(){
+  try{return !localStorage.getItem(setupKey)&&!localStorage.getItem(recoveryKey);}
+  catch{return true;}
+}
 export function restoreLocal(){
   try{
     const raw=localStorage.getItem(recoveryKey);
@@ -37,6 +42,16 @@ const describe=(error:unknown)=>error instanceof Error?error.message:String(erro
 export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLButtonElement|null>;onPath:(path:string)=>void}){
 
   const [options,setOptions]=useState(preferences);
+  const [setup,setSetup]=useState(needsSetup);
+  const welcome=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    if(setup)welcome.current?.showModal();
+  },[setup]);
+  function finishSetup(){
+    try{localStorage.setItem(setupKey,'done');}catch{ /* A private session may forget the choice. */ }
+    welcome.current?.close();
+    setSetup(false);
+  }
 
   const sidebarOpen=useStore(state=>state.sidebarOpen);
   const [label,setLabel]=useState('Set project folder');
@@ -121,7 +136,8 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
     catch{setError('Settings apply only to this session.');}
   }
   async function choose(){
-    setBusy(true);
+    if(busy)return;
+    setBusy(true);setError('');
     try{
       const target=await chooseDisk();
       if(!target)return;
@@ -137,6 +153,7 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
       disk.current=next;archiveChanged(next);
       const path=target.name||'Selected directory';
       setLabel(path);onPath(path);
+      finishSetup();
       setStatus('Saving…');
       dirty.current=true;
       suspended.current=false;
@@ -149,6 +166,26 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
     }finally{suspended.current=false;setBusy(false);}
   }
   return <div className="ml-auto flex min-w-0 items-center gap-2 pr-3 text-xs">
+    {setup&&<dialog ref={welcome} aria-labelledby="setup-title" aria-describedby="setup-help"
+      className="m-auto w-[min(424px,92vw)] rounded-xl border border-current/10 bg-white p-6 text-navy shadow-2xl backdrop:bg-navy/30 dark:bg-navy-700 dark:text-white"
+      onCancel={e=>{e.preventDefault();if(!busy){setError('');finishSetup();}}}
+      onKeyDown={e=>e.stopPropagation()}>
+      <svg className="mb-4 text-emerald-700 dark:text-teal" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
+        <path d="M2 5h8l2 2h10v13H2zM2 10h20"/>
+      </svg>
+      <h2 id="setup-title" className="text-xl font-semibold tracking-tight">Where should Ligate save your work?</h2>
+      <div id="setup-help" className="mt-3 space-y-3 text-[13px] leading-5">
+        <p>Choose an empty folder for a new workspace, or open an existing Ligate folder. Your sequences, notes and primers stay on this computer.</p>
+        <p className="opacity-70">If you skip this step, clearing app storage can erase your work. You can choose a folder later in <strong>File Explorer → Set path</strong>.</p>
+      </div>
+      {error&&<p role="alert" className="mt-3 break-words text-xs text-red-700 dark:text-red-300">{error}</p>}
+      <div className="mt-5 flex items-center justify-end gap-3 text-[13px]">
+        <button className="rounded px-2 py-2 hover:bg-current/5" disabled={busy}
+          onClick={()=>{setError('');finishSetup();}}>Set up later</button>
+        <button autoFocus className="rounded-md bg-navy px-4 py-2 font-medium text-white dark:bg-teal dark:text-navy"
+          disabled={busy} onClick={choose}>{busy?'Opening…':'Choose folder…'}</button>
+      </div>
+    </dialog>}
     <button ref={trigger} hidden={sidebarOpen} className="truncate hover:underline" aria-label={sidebarOpen?undefined:'Set project folder'} title={label} disabled={busy} onClick={choose}>{label} ▾</button>
     <span role="status" className="shrink-0 opacity-70">{busy?'Opening…':status || (!options.enabled?'Autosave off':'')}</span>
     <Settings>
@@ -161,7 +198,7 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
         </select></label>
       <p className="text-xs opacity-70">{options.enabled?'Save changes at this interval and when leaving the tab.':'Automatic saves and local recovery updates are off. Use Save to keep changes.'}</p>
     </Settings>
-    {error&&<div role="alert" className="fixed top-10 right-3 z-[125] max-w-md rounded bg-navy p-3 text-white shadow-lg">
+    {!setup&&error&&<div role="alert" className="fixed top-10 right-3 z-[125] max-w-md rounded bg-navy p-3 text-white shadow-lg">
       {error} <button className="underline" onClick={()=>{setError('');if(dirty.current)void save.current();}}>{dirty.current?'Retry':'Dismiss'}</button>
     </div>}
   </div>;

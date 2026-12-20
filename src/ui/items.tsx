@@ -1,3 +1,4 @@
+import {NoteImage,readImage} from './NoteImage';
 import { useStore } from '../state/store';
 import { NoteTable } from './NoteTable';
 import { dateLabel, NoteOutput } from './NotePrint';
@@ -405,6 +406,23 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
       last?.querySelector<HTMLElement>('.note-text, input:not([type=checkbox])')?.focus();
     });
   };
+  async function insertImages(files:File[],after?:string){
+    setMenu(null);setNotice('');
+    try{
+      const images=await Promise.all(files.map(file=>readImage(file,newBlockId())));
+      setBlocks(blocks=>{
+        const index=after?blocks.findIndex(b=>b.id===after):-1;
+        const anchor=blocks[index];
+        const at=index<0?blocks.length:anchor?.kind==="text"&&!anchor.text&&!anchor.html?index:index+1;
+        return [...blocks.slice(0,at),...images,...blocks.slice(at)];
+      });
+      requestAnimationFrame(()=>{
+        const inserted=area.current?.querySelector<HTMLElement>('[data-block="'+images[0]!.id+'"]');
+        inserted?.scrollIntoView({block:'nearest'});
+        inserted?.querySelector<HTMLInputElement>('input[aria-label="Image caption"]')?.select();
+      });
+    }catch(error){setNotice(error instanceof Error?error.message:'Could not read image.');}
+  }
   const row='block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-teal/10';
   const pop='absolute left-0 top-full z-30 mt-1 w-48 rounded-md border border-current/10 bg-white py-1 shadow-lg dark:bg-navy-700';
   return (
@@ -430,15 +448,10 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
             addBlock({id:newBlockId(),kind:'date',date:new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)});
           }}>Add date</button>
           <label className={row}>Add image
-            <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{
-              setMenu(null);const file=e.target.files?.[0];
+            <input className="sr-only" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{
+              const files=Array.from(e.target.files??[]);
               e.target.value='';
-              if (!file) return;
-              if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)) return setNotice('Choose a PNG, JPEG, GIF or WebP image.');
-              const reader=new FileReader();
-              reader.onload=()=>addBlock({kind:'image',id:newBlockId(),src:String(reader.result),caption:file.name});
-              reader.onerror=()=>setNotice('Could not read image.');
-              reader.readAsDataURL(file);
+              if(files.length)void insertImages(files);
             }}/>
           </label>
           <button className={row} onClick={() => addBlock({ id: newBlockId(), kind: 'text', text: '' })}>
@@ -474,7 +487,12 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
       {notice && <p role="status" className="px-4 pt-2 text-xs">{notice}</p>}
       {output && <NoteOutput entry={{...entry,blocks:output.blocks}} links={linked.map(l=>l.name)}
         fragment={output.fragment} partial={output.partial} close={()=>setOutput(null)}/>}
-      <div ref={area} className="min-h-0 flex-1 overflow-auto px-2 py-6">
+      <div ref={area} onPasteCapture={e=>{
+        const files=Array.from(e.clipboardData.files).filter(file=>file.type.startsWith('image/'));
+        if(!files.length)return;
+        e.preventDefault();e.stopPropagation();
+        void insertImages(files,(e.target as HTMLElement).closest<HTMLElement>('[data-block]')?.dataset.block);
+      }} className="min-h-0 flex-1 overflow-auto px-2 py-6">
         <div className="mx-auto max-w-5xl px-[5%] pt-3 pb-32">
           <div className="mr-7 mb-4 flex items-center gap-2 border-b border-teal/70">
             <svg width="19" height="22" viewBox="0 0 18 22" fill="currentColor" className="shrink-0 opacity-30" aria-hidden><path d="M2 1h8v6h6v14H2zM11 1l5 5h-5z"/></svg>
@@ -505,7 +523,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
         ))}
           </div>}
         {entry.blocks.map((block, index) => (
-          <div key={block.id} data-block className="group/block flex items-start gap-3.5">
+          <div key={block.id} data-block={block.id} className="group/block flex items-start gap-3.5">
           {selecting&&<input type="checkbox" className="mt-2 accent-teal" aria-label={'Select block '+(index+1)}
             checked={checked.includes(block.id)} onChange={e=>setChecked(e.target.checked ? [...checked,block.id] : checked.filter(id=>id!==block.id))}/>}
           <BlockEditor
@@ -569,10 +587,7 @@ function BlockEditor({ block, onChange, onRemove, onMoveUp }: {
           </label>
         </div>
       ) : block.kind === 'image' ? (
-        <figure className="rounded border border-current/15 p-3">
-          <input className={inputClass} aria-label="Image caption" value={block.caption} onChange={e=>onChange({...block,caption:e.target.value})}/>
-          <img className="mt-2 max-h-96 max-w-full" src={block.src} alt={block.caption}/>
-        </figure>
+        <NoteImage block={block} onChange={onChange}/>
       ) : block.kind === 'text' ? (
         <RichText block={block} onChange={onChange}/>
       ) : (

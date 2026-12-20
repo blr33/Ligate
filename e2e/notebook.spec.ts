@@ -165,3 +165,46 @@ test('entry shortcuts, hover hints, print handoff and Word selection',async({pag
   expect(download.suggestedFilename()).toMatch(/selection\.docx$/);
   expect(readFileSync(await download.path()).toString('latin1')).toContain('word/document.xml');
 });
+
+test('paste a clipboard image, resize, print, save and reopen the original bytes',async({page,context})=>{
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.goto('/');
+  await page.getByLabel('Settings',{exact:true}).first().waitFor();
+  await page.keyboard.press('Control+Shift+n');
+  const text=page.getByLabel('Entry text');
+  await text.fill('Figure one');
+  await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=300;canvas.height=150;
+    canvas.getContext('2d')!.fillRect(20,20,100,30);
+    const blob=await new Promise<Blob>(resolve=>canvas.toBlob(b=>resolve(b!)));
+    await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+  });
+  await text.press('Control+v');
+  const image=page.locator('figure img');
+  await expect(image).toHaveCSS('width','300px');
+  const original=await image.getAttribute('src');
+  await image.hover();
+  const handle=page.getByRole('button',{name:'Resize image'});
+  const box=(await handle.boundingBox())!;
+  await page.mouse.move(box.x+10,box.y+10);
+  await page.mouse.down();
+  await page.mouse.move(box.x+90,box.y+50,{steps:6});
+  await page.mouse.up();
+  await expect(image).toHaveCSS('width','380px');
+  await handle.press('ArrowLeft');
+  await expect(image).toHaveCSS('height','186px');
+  await page.getByLabel('Image caption').fill('Figure 1');
+  await page.keyboard.press('Control+p');
+  await expect(page.frameLocator('iframe').locator('img')).toHaveAttribute('width','372');
+  await page.getByText('Cancel',{exact:true}).click();
+  const saving=page.waitForEvent('download');
+  await text.press('Control+s');
+  const data=readFileSync(await (await saving).path());
+  await page.reload();
+  await page.locator('input[type=file]').first().setInputFiles({name:'Clipboard.ligatenote',mimeType:'application/json',buffer:data});
+  await expect(page.getByLabel('Image caption')).toHaveValue('Figure 1');
+  await expect(image).toHaveCSS('width','372px');
+  await expect(image).toHaveAttribute('src',original!);
+  await expect(text).toHaveText('Figure one');
+});

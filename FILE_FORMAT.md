@@ -29,7 +29,7 @@ Open the file as UTF-8 JSON. Current writers use two-space indentation and a fin
 
 A nucleotide record can identify an RNA molecule with `molecule: "rna"`. Legacy nucleotide files can omit `kind`. A feature's start is zero-based and its end is exclusive. Strand is 1 or -1. A feature crossing the origin can have `wraps` and an end beyond the sequence length. Protein positions count residues. The editor displays positions starting at 1. The optional `translationDeleted` flag suppresses the derived translation without removing the feature.
 
-Notebook blocks have a stable ID and a kind of text, date, image or table. Text blocks keep plain text and optionally HTML. Sanitize HTML before display. Images use data URLs. A file attachment contains its original name and base64 data. Treat imported content as untrusted. Standalone notes include their own blocks and attachments. Linked records stay external.
+Notebook blocks have a stable ID and a kind of text, date, image or table. Text blocks keep plain text and optionally HTML. Sanitize HTML before display. Images use data URLs. The optional positive integer `width` sets display width in CSS pixels. Image bytes and aspect ratio are preserved. A file attachment contains its original name and base64 data. Treat imported content as untrusted. Standalone notes include their own blocks and attachments. Linked records stay external.
 
 This example lists current records without opening Ligate or installing dependencies.
 

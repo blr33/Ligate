@@ -8,6 +8,10 @@ export default defineConfig({
   testDir: './e2e',
   use: {
     baseURL: 'http://localhost:4173',
+    // Most tests start in an established profile. Setup tests start empty.
+    storageState: {cookies:[],origins:[{origin:'http://localhost:4173',localStorage:[
+      {name:'ligate.workspaceSetup.v1',value:'done'}
+    ]}]},
     ...(chromium ? { launchOptions: { executablePath: chromium, args: ['--no-sandbox'] } } : {}),
   },
   webServer: {

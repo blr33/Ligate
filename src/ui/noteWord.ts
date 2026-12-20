@@ -72,7 +72,7 @@ export async function wordFile(preview:DocumentFragment|globalThis.Document,pape
       const image=el.querySelector('img');
       if(!image)continue;
       await image.decode();
-      const scale=Math.min(1,550/image.naturalWidth,660/image.naturalHeight);
+      const scale=Math.min(Number(image.getAttribute('width'))||image.naturalWidth,550,660*image.naturalWidth/image.naturalHeight)/image.naturalWidth;
       const canvas=document.createElement('canvas');
       canvas.width=Math.max(1,Math.round(image.naturalWidth*scale*2));
       canvas.height=Math.max(1,Math.round(image.naturalHeight*scale*2));
