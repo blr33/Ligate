@@ -59,3 +59,5 @@ body {
 .note-text ul[data-checklist] { list-style: none; padding-left: 1em; }
 .note-text li > input[type=checkbox] { margin-right: .5em; accent-color: var(--color-teal); cursor: pointer; }
 .note-text blockquote { margin-left: 2em; border: 0; padding: 0; }
+/* Leave writing room at the end without a blank gap before a figure. */
+[data-block]:not(:last-child) .note-text:not(:empty) { min-height: 3rem; }

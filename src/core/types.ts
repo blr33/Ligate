@@ -96,7 +96,7 @@ export interface ProteinSequence {
 export type NoteBlock =
   | { id: string; kind: 'text'; text: string; html?: string }
   | { id: string; kind: 'date'; date: string }
-  | { id: string; kind: 'image'; src: string; caption: string }
+  | { id: string; kind: 'image'; src: string; caption: string; width?: number }
   | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][]; align?: ('left'|'center'|'right')[][] };
 
 /** A notebook entry: dated text and tables, with the items it refers to. */

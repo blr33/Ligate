@@ -35,7 +35,7 @@ function renderBlock(b: NoteBlock, grid: boolean) {
     case 'text': return '<section>' + (b.html !== undefined ? clean(b.html) : escapeText(b.text)) + '</section>';
     case 'date': return '<div class="date"><span>▦ &nbsp;' + escapeText(dateLabel(b.date)) + '</span></div>';
     case 'image': return '<figure><figcaption>' + escapeText(b.caption) + '</figcaption>' +
-      (/^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(b.src) ? '<img src="' + b.src + '">' : '') + '</figure>';
+      (/^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(b.src) ? '<img '+(b.width&&Number.isSafeInteger(b.width)?'width="'+b.width+'" ':'')+'src="' + b.src + '">' : '') + '</figure>';
     case 'table': {
       const row = (cells: string[], i: number) => '<tr>' + (grid ? '<th>' + i + '</th>' : '') +
         cells.map((c,j) => '<td style="text-align:' + (b.align?.[i-1]?.[j] ?? 'left') + '">' + escapeText(c) + '</td>').join('') + '</tr>';
@@ -79,7 +79,7 @@ caption{text-align:left;padding-bottom:5px}
 .grid td,.grid th{border:1px solid #c6cad3;padding:5px 10px;white-space:pre-wrap}
 .grid th{background:#f4f5f8;font-weight:400}.grid thead td{background:#dee6ff;font-weight:bold}
 figure,tr{break-inside:avoid}figure{border:1px solid #c6cad3;padding:12px;margin:14px 0;width:fit-content;max-width:94%}
-img{display:block;max-width:100%;max-height:185mm;margin-top:8px}
+img{display:block;max-width:100%;height:auto;object-fit:contain;max-height:185mm;margin-top:8px}
 figcaption{font-size:9pt;font-weight:bold}
 </style></head><body>
 <table class="sheet"><thead><tr><td><header>${opts.stamp ? '<time>'+escapeText(stamp)+'</time>' : ''}${opts.title ? '<span>'+title+' · Ligate</span>' : ''}</header></td></tr></thead><tbody><tr><td>
