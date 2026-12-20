@@ -20,7 +20,7 @@ test('switches between the panels beside the sequence', async ({ page }) => {
   await page.getByRole('button', { name: 'Enzymes', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'EcoRI' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Features', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotations', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'lac promoter' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Primers', exact: true }).click();
@@ -45,7 +45,7 @@ test('finds a command in the palette and runs it', async ({ page }) => {
 });
 
 test('selecting a feature updates the status bar', async ({ page }) => {
-  await page.getByRole('button', { name: 'Features', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotations', exact: true }).click();
   await page.getByRole('cell', { name: 'lac promoter' }).click();
   await expect(page.getByText(/bp ·.*GC · Tm/)).toBeVisible();
 });
@@ -137,9 +137,9 @@ test('shows a primer with a mismatched tail', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Edit' }).click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await page.getByRole('menuitem', { name: 'Primers' }).click();
-  await page.getByRole('menuitem', { name: 'Add Primer from Selection…' }).click();
+  await page.getByRole('menuitem', { name: 'Create Primer from Selection…' }).click();
   await page.getByLabel('Name').fill('tailed');
-  const sequence = page.locator('textarea');
+  const sequence = page.locator('textarea:not([data-seq-editor])');
   await sequence.fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Primers', exact: true }).click();
@@ -292,9 +292,9 @@ test('draws a primer as an arrow with bumps where it does not match', async ({ p
   await page.getByRole('menuitem', { name: 'Edit' }).click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await page.getByRole('menuitem', { name: 'Primers' }).click();
-  await page.getByRole('menuitem', { name: 'Add Primer from Selection…' }).click();
+  await page.getByRole('menuitem', { name: 'Create Primer from Selection…' }).click();
   await page.getByLabel('Name').fill('lac_F EcoRI');
-  await page.locator('textarea').fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
+  await page.locator('textarea:not([data-seq-editor])').fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Sequence map' }).click();
 
@@ -518,4 +518,104 @@ test('opens a GenBank file dropped on the window', async ({ page }) => {
   await page.locator('.seq-mono').first().dispatchEvent('drop', { dataTransfer: transfer });
   await expect(page.getByText('Opened 1 sequence.')).toBeVisible();
   await expect(page.getByText('pDropTest').first()).toBeVisible();
+});
+
+test.describe('editing bases in Sequence Map', () => {
+  /** The screen position of the gap before base `column` (0-based) on line `line`. */
+  async function gap(page: import('@playwright/test').Page, line: number, column: number) {
+    const bases = page.locator('[data-line] [data-bases]').nth(line);
+    const box = (await bases.boundingBox())!;
+    const count = Number(await bases.getAttribute('data-bases'));
+    return { x: box.x + (box.width / count) * column, y: box.y + box.height / 2 };
+  }
+
+  async function sequenceLength(page: import('@playwright/test').Page) {
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await page.getByRole('menuitem', { name: 'Select All' }).click();
+    // The hidden text box behind the bases holds whatever is selected.
+    const length = (await page.locator('textarea[data-seq-editor]').inputValue()).length;
+    await page.keyboard.press('Escape');
+    return length;
+  }
+
+  test('dragging selects across lines, highlighted over every row', async ({ page }) => {
+    const from = await gap(page, 0, 5);
+    const to = await gap(page, 1, 10);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    const perLine = Number(await page.locator('[data-line] [data-bases]').first().getAttribute('data-bases'));
+    await expect(page.locator('textarea[data-seq-editor]')).toHaveValue(new RegExp(`^[A-Z]{${perLine - 5 + 10}}$`));
+    // The highlight spans the whole height of both lines, annotations included.
+    const firstLine = page.locator('[data-line]').first();
+    const highlight = firstLine.locator('div.pointer-events-none.absolute').first();
+    const lineBox = (await firstLine.boundingBox())!;
+    const highlightBox = (await highlight.boundingBox())!;
+    expect(Math.abs(highlightBox.height - lineBox.height)).toBeLessThan(1);
+  });
+
+  test('typing, backspace and delete change the bases', async ({ page }) => {
+    const before = await sequenceLength(page);
+    const at = await gap(page, 0, 3);
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.type('gattaca');
+    await expect(page.locator('[data-bases]').first()).toContainText('GATTACA');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    expect(await sequenceLength(page)).toBe(before + 5);
+    await page.keyboard.press('ArrowLeft');
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('Delete');
+    expect(await sequenceLength(page)).toBe(before + 4);
+  });
+
+  test('copy, then paste somewhere else', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const before = await sequenceLength(page);
+    const from = await gap(page, 0, 0);
+    const to = await gap(page, 0, 10);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+C');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toHaveLength(10);
+    const there = await gap(page, 1, 4);
+    await page.mouse.click(there.x, there.y);
+    await page.keyboard.press('ControlOrMeta+V');
+    expect(await sequenceLength(page)).toBe(before + 10);
+  });
+
+  test('right-click offers Copy special and Create primer', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const from = await gap(page, 0, 0);
+    const to = await gap(page, 0, 9);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    const bases = (await page.locator('[data-bases]').first().innerText()).slice(0, 9);
+    await page.mouse.click(from.x + 10, from.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy special' }).hover();
+    await page.getByRole('menuitem', { name: 'Reverse complement' }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const pairs: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G' };
+    expect(copied).toBe([...bases].reverse().map((b) => pairs[b] ?? 'N').join(''));
+
+    await page.mouse.click(from.x + 10, from.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Create primer' }).hover();
+    await page.getByRole('menuitem', { name: 'Reverse primer' }).click();
+    await expect(page.getByText('Create reverse primer')).toBeVisible();
+    await expect(page.locator('textarea:not([data-seq-editor])')).toHaveValue(copied);
+  });
+
+  test('the right-hand bar holds Annotations, Primers and Alignments with Create buttons', async ({ page }) => {
+    const bar = page.getByRole('navigation', { name: 'Panels' });
+    await expect(bar.getByRole('button')).toHaveText(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments']);
+    await bar.getByRole('button', { name: 'Alignments' }).click();
+    await page.getByRole('button', { name: /Create alignment/ }).click();
+    await expect(page.getByRole('menuitem', { name: /Align sequencing reads/ })).toBeVisible();
+  });
 });

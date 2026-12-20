@@ -24,7 +24,8 @@ export const VIEWS_BY_KIND = {
 /** The side panel: the tables that used to be views of their own. */
 export type PanelTab = 'features' | 'primers' | 'enzymes' | 'alignments' | 'history';
 
-export const PANEL_TABS: readonly PanelTab[] = ['features', 'primers', 'enzymes', 'alignments', 'history'];
+/** The right-hand bar, top to bottom, in Benchling's order: annotations, digests, primers, history, alignments. */
+export const PANEL_TABS: readonly PanelTab[] = ['features', 'enzymes', 'primers', 'history', 'alignments'];
 export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
@@ -49,6 +50,11 @@ interface AppState {
   activeId: string | null;
   view: ViewTab;
   selection: Selection | null;
+  /**
+   * Where typing goes in Sequence Map: a position between two bases, from 0
+   * (before the first) to the length of the sequence (after the last).
+   */
+  cursor: number | null;
   enzymeSet: Enzyme[];
   showEnzymes: boolean;
   onlyUniqueCutters: boolean;
@@ -125,11 +131,21 @@ interface AppState {
   describeRun: (id: string, name: string, runAt: string | undefined) => void;
 
   replaceBases: (start: number, end: number, bases: string) => void;
+  /** Put the cursor between two bases, clearing any selection. */
+  placeCursor: (position: number | null) => void;
+  /** Type or paste bases: they replace the selection, or go in at the cursor. */
+  typeBases: (bases: string) => void;
+  /** Backspace (backward) or Delete (forward): the selection, or one base beside the cursor. */
+  deleteAtCursor: (direction: 'backward' | 'forward') => void;
   deleteSelection: () => void;
   duplicateActive: () => void;
   reverseComplementActive: () => void;
   setOriginHere: () => void;
   toggleTopology: () => void;
+}
+
+function formatCount(bases: number): string {
+  return `${bases.toLocaleString('en-US')} base${bases === 1 ? '' : 's'}`;
 }
 
 /** A new item lands beside the one it was made from, which is usually where it belongs. */
@@ -235,6 +251,7 @@ export const useStore = create<AppState>((rawSet, get) => {
   activeId: null,
   view: 'sequence',
   selection: null,
+  cursor: null,
   enzymeSet: COMMON_ENZYMES,
   showEnzymes: true,
   onlyUniqueCutters: true,
@@ -282,7 +299,7 @@ export const useStore = create<AppState>((rawSet, get) => {
   },
 
   openDocument: (doc) =>
-    set((s) => ({ documents: [...s.documents, doc], activeId: doc.id, selection: null })),
+    set((s) => ({ documents: [...s.documents, doc], activeId: doc.id, selection: null, cursor: null })),
 
   openFromText: (name, text) => {
     // A file from elsewhere should not be able to wedge the app by being huge.
@@ -296,7 +313,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     set((s) => ({
       documents: [...s.documents, ...docs],
       activeId: docs[docs.length - 1]?.id ?? s.activeId,
-      selection: null,
+      selection: null, cursor: null,
     }));
     return docs.length;
   },
@@ -316,7 +333,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       }],
     };
     set((s) => ({
-      documents: [...s.documents, doc], activeId: doc.id, selection: null, view: 'sequence',
+      documents: [...s.documents, doc], activeId: doc.id, selection: null, cursor: null, view: 'sequence',
       folderOf: inheritFolder(s, doc.id),
     }));
     return doc;
@@ -331,7 +348,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       kind: 'protein',
     };
     set((s) => ({
-      proteins: [...s.proteins, made], activeId: made.id, selection: null, view: 'protein',
+      proteins: [...s.proteins, made], activeId: made.id, selection: null, cursor: null, view: 'protein',
       folderOf: inheritFolder(s, made.id),
     }));
     return made;
@@ -349,7 +366,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       updatedAt: now,
     };
     set((s) => ({
-      notes: [...s.notes, entry], activeId: entry.id, selection: null, view: 'entry',
+      notes: [...s.notes, entry], activeId: entry.id, selection: null, cursor: null, view: 'entry',
       folderOf: inheritFolder(s, entry.id),
     }));
     return entry;
@@ -405,11 +422,11 @@ export const useStore = create<AppState>((rawSet, get) => {
           ? 'notebook'
           : 'dna';
       const views: readonly ViewTab[] = VIEWS_BY_KIND[kind];
-      return { activeId: id, selection: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
+      return { activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
     }),
   setView: (view) => set({ view }),
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
-  select: (selection) => set({ selection }),
+  select: (selection) => set((s) => ({ selection, cursor: selection ? selection.end : s.cursor })),
 
   update: (id, change) => {
     run = `edit:${id}`;
@@ -575,6 +592,41 @@ export const useStore = create<AppState>((rawSet, get) => {
       : `Replaced bases ${start + 1}\u2013${end}.`);
   },
 
+  placeCursor: (position) => set({ cursor: position, selection: null }),
+
+  typeBases: (bases) => {
+    const doc = get().active();
+    if (!doc || bases === '') return;
+    const { selection, cursor } = get();
+    const start = selection ? selection.start : Math.min(cursor ?? doc.seq.length, doc.seq.length);
+    const end = selection ? selection.end : start;
+    get().update(doc.id, (d) => replaceRange(d, start, end, bases));
+    set({ selection: null, cursor: start + bases.length });
+    if (bases.length > 1 || selection) {
+      get().say(selection
+        ? `Replaced ${formatCount(end - start)} with ${formatCount(bases.length)}.`
+        : `Pasted ${formatCount(bases.length)} at ${start + 1}.`);
+    }
+  },
+
+  deleteAtCursor: (direction) => {
+    const doc = get().active();
+    if (!doc) return;
+    const { selection, cursor } = get();
+    if (selection) {
+      get().update(doc.id, (d) => deleteRange(d, selection.start, selection.end));
+      set({ selection: null, cursor: selection.start });
+      get().say(`Deleted ${formatCount(selection.end - selection.start)}.`);
+      return;
+    }
+    if (cursor === null) return;
+    const at = Math.min(cursor, doc.seq.length);
+    const [start, end] = direction === 'backward' ? [at - 1, at] : [at, at + 1];
+    if (start < 0 || end > doc.seq.length) return;
+    get().update(doc.id, (d) => deleteRange(d, start, end));
+    set({ cursor: start });
+  },
+
   deleteSelection: () => {
     const doc = get().active();
     const selection = get().selection;
@@ -592,7 +644,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     set((s) => ({
       documents: [...s.documents, copy],
       activeId: copy.id,
-      selection: null,
+      selection: null, cursor: null,
       folderOf: s.folderOf[doc.id] === undefined ? s.folderOf : { ...s.folderOf, [copy.id]: s.folderOf[doc.id] as string },
     }));
     get().say(`Copied ${doc.name}.`);

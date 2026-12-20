@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { cleanPastedBases, COPY_SPECIAL_LABELS, copySpecial, type CopySpecial } from '../core/edit';
 import type { CutSite } from '../core/enzymes';
 import { frameRow } from '../core/orf';
 import { findBindings } from '../core/primers';
@@ -17,6 +18,15 @@ interface Props {
   showTranslation: boolean;
   /** Show all three reading frames of both strands, as well as the features' own. */
   showFrames?: boolean;
+  /** Where typing goes when nothing is selected: a position between bases. */
+  cursor?: number | null;
+  onPlaceCursor?: (position: number | null) => void;
+  /** Bases typed or pasted: they replace the selection, or go in at the cursor. */
+  onType?: (bases: string) => void;
+  onDelete?: (direction: 'backward' | 'forward') => void;
+  onCreateAnnotation?: () => void;
+  onCreatePrimer?: (strand: Strand) => void;
+  onMessage?: (message: string) => void;
 }
 
 /** Bases per line never drops below this, however narrow the window. */
@@ -24,17 +34,38 @@ const MIN_PER_LINE = 30;
 /** The left gutter holding base numbers, in characters. */
 const GUTTER = 8;
 const FRAMES = [0, 1, 2] as const;
+/** Letters that can be typed into a sequence: bases, IUPAC codes, and U read as T. */
+const TYPABLE = /^[acgtnryswkmbdhvu]$/i;
+/** The selection colour, drawn over every row of a line, as in Benchling. */
+const SELECTION_FILL = 'rgba(47, 111, 208, 0.22)';
 
-export default function SequenceView({ doc, cutSites, selection, onSelect, showTranslation, showFrames = false }: Props) {
-  const [anchor, setAnchor] = useState<number | null>(null);
-  const dragging = useRef(false);
+interface MenuState {
+  x: number;
+  y: number;
+}
+
+export default function SequenceView({
+  doc, cutSites, selection, onSelect, showTranslation, showFrames = false,
+  cursor = null, onPlaceCursor, onType, onDelete, onCreateAnnotation, onCreatePrimer, onMessage,
+}: Props) {
   const { ref, perLine, charWidth } = useBasesPerLine();
+  const input = useRef<HTMLTextAreaElement>(null);
+  /** The fixed end of a selection being made, as a position between bases. */
+  const anchor = useRef<number | null>(null);
+  const dragging = useRef(false);
+  const revealAfterKey = useRef(false);
+  const [focused, setFocused] = useState(false);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const length = doc.seq.length;
+  const caret = cursor === null ? null : Math.max(0, Math.min(cursor, length));
+  const editable = onType !== undefined;
 
   const lines = useMemo(() => {
     const out: number[] = [];
-    for (let i = 0; i < doc.seq.length; i += perLine) out.push(i);
+    for (let i = 0; i < length; i += perLine) out.push(i);
+    if (out.length === 0) out.push(0);
     return out;
-  }, [doc.seq.length, perLine]);
+  }, [length, perLine]);
 
   const sitesByBase = useMemo(() => {
     const map = new Map<number, CutSite[]>();
@@ -49,97 +80,532 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
   // Saved primers are drawn above the bases they anneal to.
   const primerDraws = usePrimerDraws(doc);
 
-  const inSelection = (i: number) =>
-    selection !== null && i >= Math.min(selection.start, selection.end) && i < Math.max(selection.start, selection.end);
+  const selected = useMemo(
+    () => (selection ? doc.seq.slice(selection.start, selection.end) : ''),
+    [doc.seq, selection],
+  );
 
-  const beginDrag = (i: number) => {
+  // The hidden text box holds the selected bases, already selected, so the
+  // system's own copy and cut find them, as they would in a text editor.
+  useEffect(() => {
+    const box = input.current;
+    if (!box) return;
+    box.value = selected.length <= 2_000_000 ? selected : '';
+    if (document.activeElement === box) box.setSelectionRange(0, box.value.length);
+  }, [selected]);
+
+  // After moving with the keyboard, keep the cursor on screen.
+  useEffect(() => {
+    if (!revealAfterKey.current) return;
+    revealAfterKey.current = false;
+    const position = selection ? (anchor.current === selection.start ? selection.end : selection.start) : caret;
+    if (position === null) return;
+    const lineStart = Math.floor(Math.min(position, Math.max(0, length - 1)) / perLine) * perLine;
+    const line = ref.current?.querySelector(`[data-line="${lineStart}"]`);
+    line?.scrollIntoView({ block: 'nearest' });
+  }, [selection, caret, perLine, length, ref]);
+
+  /** Select from one position between bases to another, or place the cursor if they meet. */
+  const span = useCallback((from: number, to: number) => {
+    if (from === to) {
+      if (onPlaceCursor) onPlaceCursor(to);
+      else onSelect(null);
+    } else {
+      onSelect({ start: Math.min(from, to), end: Math.max(from, to), strand: 1 });
+    }
+  }, [onPlaceCursor, onSelect]);
+
+  /** The position between bases under the pointer, or null if it is not over a line. */
+  const positionAt = useCallback((clientX: number, clientY: number, fallback?: Element | null): number | null => {
+    const hit = document.elementFromPoint(clientX, clientY);
+    const line = (hit?.closest('[data-line]') ?? fallback?.closest('[data-line]')) as HTMLElement | null;
+    if (!line || !ref.current?.contains(line)) return null;
+    const bases = line.querySelector('[data-bases]') as HTMLElement | null;
+    if (!bases) return null;
+    const lineStart = Number(line.dataset['line']);
+    const count = Number(bases.dataset['bases']);
+    const box = bases.getBoundingClientRect();
+    const charWidth = count > 0 ? box.width / count : 1;
+    const column = Math.round((clientX - box.left) / charWidth);
+    return lineStart + Math.max(0, Math.min(count, column));
+  }, [ref]);
+
+  const focusInput = () => input.current?.focus({ preventScroll: true });
+
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    // Clicking a feature bar or a primer arrow selects that annotation instead.
+    if ((e.target as Element).closest('button, [data-annotation]')) return;
+    const position = positionAt(e.clientX, e.clientY, e.target as Element);
+    if (position === null) return;
+    e.preventDefault();
+    setMenu(null);
+    focusInput();
+    if (e.shiftKey && (selection || caret !== null)) {
+      if (anchor.current === null || !(selection && (anchor.current === selection.start || anchor.current === selection.end))) {
+        anchor.current = selection ? selection.start : caret;
+      }
+    } else {
+      anchor.current = position;
+    }
     dragging.current = true;
-    setAnchor(i);
-    onSelect({ start: i, end: i + 1, strand: 1 });
+    span(anchor.current ?? position, position);
   };
 
-  const extendDrag = (i: number) => {
-    if (!dragging.current || anchor === null) return;
-    onSelect({ start: Math.min(anchor, i), end: Math.max(anchor, i) + 1, strand: 1 });
+  // Dragging carries on across lines, and scrolls the view near its edges.
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      if (!dragging.current || anchor.current === null) return;
+      const box = ref.current?.getBoundingClientRect();
+      if (box && ref.current) {
+        if (e.clientY < box.top + 24) ref.current.scrollTop -= 18;
+        else if (e.clientY > box.bottom - 24) ref.current.scrollTop += 18;
+      }
+      const position = positionAt(e.clientX, e.clientY);
+      if (position !== null) span(anchor.current, position);
+    };
+    const up = () => { dragging.current = false; };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+  }, [positionAt, span, ref]);
+
+  const copyText = (text: string, what: string) => {
+    if (text === '') return;
+    void navigator.clipboard?.writeText(text);
+    onMessage?.(`Copied ${what}.`);
   };
 
-  if (doc.seq.length === 0) {
-    return <div className="p-6 text-sm opacity-60">{doc.name} has no sequence yet.</div>;
+  const pasteText = (text: string) => {
+    const { bases, rejected } = cleanPastedBases(text);
+    if (rejected !== '') {
+      onMessage?.(`Nothing pasted: the clipboard holds letters that are not bases (${rejected.slice(0, 12)}).`);
+      return;
+    }
+    if (bases === '') return;
+    onType?.(bases);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key;
+    if (mod) {
+      const lower = key.toLowerCase();
+      if (lower === 'a') {
+        e.preventDefault();
+        e.stopPropagation();
+        anchor.current = 0;
+        if (length > 0) onSelect({ start: 0, end: length, strand: 1 });
+      } else if (lower === 'c' || lower === 'x' || lower === 'v') {
+        // The system's copy, cut and paste events do the work; keep the menu
+        // shortcuts, which copy or open a dialog, from running as well.
+        e.stopPropagation();
+      }
+      return;
+    }
+
+    if (key === 'Escape') {
+      // Escape closes the right-click menu first, and only then drops the selection.
+      if (menu) {
+        setMenu(null);
+        return;
+      }
+      if (selection) onPlaceCursor?.(anchor.current === selection.start ? selection.end : selection.start);
+      return;
+    }
+    if (key === 'Backspace' || key === 'Delete') {
+      e.preventDefault();
+      if (editable) onDelete?.(key === 'Backspace' ? 'backward' : 'forward');
+      return;
+    }
+
+    const moves: Record<string, number> = {
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -perLine, ArrowDown: perLine,
+    };
+    if (key in moves || key === 'Home' || key === 'End') {
+      e.preventDefault();
+      revealAfterKey.current = true;
+      const active = selection
+        ? (anchor.current === selection.start ? selection.end : anchor.current === selection.end ? selection.start : selection.end)
+        : (caret ?? 0);
+      let next: number;
+      if (key === 'Home') next = Math.floor(Math.max(0, active - (active === length ? 1 : 0)) / perLine) * perLine;
+      else if (key === 'End') next = Math.min(length, (Math.floor(active / perLine) + 1) * perLine);
+      else if (selection && !e.shiftKey) next = (moves[key] as number) < 0 ? selection.start : selection.end;
+      else next = active + (moves[key] as number);
+      next = Math.max(0, Math.min(length, next));
+      if (e.shiftKey) {
+        if (!selection || (anchor.current !== selection.start && anchor.current !== selection.end)) {
+          anchor.current = selection ? selection.start : active;
+        }
+        span(anchor.current ?? active, next);
+      } else {
+        anchor.current = next;
+        span(next, next);
+      }
+      return;
+    }
+
+    if (key.length === 1 && !e.altKey) {
+      e.preventDefault();
+      if (!editable) return;
+      if (TYPABLE.test(key)) {
+        revealAfterKey.current = true;
+        onType?.(key.toUpperCase() === 'U' ? 'T' : key.toUpperCase());
+      } else if (key !== ' ') {
+        onMessage?.(`"${key}" is not a base. Type A, C, G, T or an IUPAC code such as N.`);
+      }
+    }
+  };
+
+  const onContextMenu = (e: React.MouseEvent) => {
+    const position = positionAt(e.clientX, e.clientY, e.target as Element);
+    if (position === null) return;
+    e.preventDefault();
+    focusInput();
+    // Right-clicking inside the selection keeps it; anywhere else moves the cursor there.
+    const inside = selection && position >= selection.start && position <= selection.end;
+    if (!inside) {
+      anchor.current = position;
+      span(position, position);
+    }
+    setMenu({ x: e.clientX, y: e.clientY });
+  };
+
+  const selectionName = selection
+    ? `${doc.name} ${formatBases(selection.start + 1)}-${formatBases(selection.end)}`
+    : doc.name;
+
+  return (
+    <div className="relative h-full">
+      <textarea
+        ref={input}
+        data-seq-editor="true"
+        aria-label={`Bases of ${doc.name}`}
+        className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
+        spellCheck={false}
+        autoComplete="off"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={onKeyDown}
+        onChange={() => { /* typing is handled key by key */ }}
+        onCopy={(e) => {
+          e.preventDefault();
+          if (selected === '') return;
+          e.clipboardData.setData('text/plain', selected);
+          onMessage?.(`Copied ${formatBases(selected.length)} bases.`);
+        }}
+        onCut={(e) => {
+          e.preventDefault();
+          if (selected === '' || !editable) return;
+          e.clipboardData.setData('text/plain', selected);
+          onDelete?.('backward');
+          onMessage?.(`Cut ${formatBases(selected.length)} bases.`);
+        }}
+        onPaste={(e) => {
+          e.preventDefault();
+          if (editable) pasteText(e.clipboardData.getData('text/plain'));
+        }}
+      />
+      <div
+        ref={ref}
+        className="seq-mono h-full cursor-text overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
+        onMouseDown={onMouseDown}
+        onContextMenu={onContextMenu}
+        onScroll={() => setMenu(null)}
+      >
+        {length === 0 && (
+          <p className="mb-2 font-sans text-sm opacity-60">
+            {`${doc.name} has no bases yet. Click below and type, or paste a sequence.`}
+          </p>
+        )}
+        {lines.map((start) => {
+          const width = Math.min(perLine, length - start);
+          const end = start + width;
+          const last = end >= length;
+          const highlight = selection && selection.start < end && selection.end > start
+            ? { from: Math.max(selection.start, start), to: Math.min(selection.end, end) }
+            : null;
+          const caretHere = !selection && caret !== null && caret >= start && (caret < end || (last && caret === end));
+          return (
+            <div key={start} data-line={start} className="relative mb-4">
+              <LineContent
+                doc={doc}
+                start={start}
+                width={width}
+                charWidth={charWidth}
+                sitesByBase={sitesByBase}
+                primerDraws={primerDraws}
+                showTranslation={showTranslation}
+                showFrames={showFrames}
+                onSelect={onSelect}
+              />
+              {highlight && (
+                <div
+                  className="pointer-events-none absolute inset-y-0"
+                  style={{
+                    left: `${GUTTER + highlight.from - start}ch`,
+                    width: `${highlight.to - highlight.from}ch`,
+                    background: SELECTION_FILL,
+                  }}
+                />
+              )}
+              {caretHere && (
+                <div
+                  className={`pointer-events-none absolute inset-y-0 w-[2px] -translate-x-px ${focused ? 'seq-caret bg-navy dark:bg-teal' : 'bg-current opacity-30'}`}
+                  style={{ left: `${GUTTER + (caret as number) - start}ch` }}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {menu && (
+        <SequenceMenu
+          x={menu.x}
+          y={menu.y}
+          hasSelection={selection !== null}
+          editable={editable}
+          onClose={() => { setMenu(null); focusInput(); }}
+          onCut={() => {
+            copyText(selected, `${formatBases(selected.length)} bases`);
+            onDelete?.('backward');
+          }}
+          onCopy={() => copyText(selected, `${formatBases(selected.length)} bases`)}
+          onCopySpecial={(form) => copyText(copySpecial(selected, form, selectionName), COPY_SPECIAL_LABELS[form].toLowerCase())}
+          onPaste={async () => {
+            try {
+              const text = await navigator.clipboard.readText();
+              pasteText(text);
+            } catch {
+              onMessage?.(`This window cannot read the clipboard directly. Press ${isMac() ? '\u2318' : 'Ctrl+'}V to paste.`);
+            }
+          }}
+          onDelete={() => onDelete?.('backward')}
+          onSelectAll={() => { anchor.current = 0; if (length > 0) onSelect({ start: 0, end: length, strand: 1 }); }}
+          onCreateAnnotation={onCreateAnnotation}
+          onCreatePrimer={onCreatePrimer}
+        />
+      )}
+    </div>
+  );
+}
+
+function isMac(): boolean {
+  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+}
+
+/**
+ * Everything in one line except the selection and the cursor, which are laid
+ * over it. Kept apart so dragging a selection does not redraw every base.
+ */
+const LineContent = memo(function LineContent({
+  doc, start, width, charWidth, sitesByBase, primerDraws, showTranslation, showFrames, onSelect,
+}: {
+  doc: DnaSequence;
+  charWidth: number;
+  start: number;
+  width: number;
+  sitesByBase: Map<number, CutSite[]>;
+  primerDraws: PrimerDraw[];
+  showTranslation: boolean;
+  showFrames: boolean;
+  onSelect: (selection: Selection | null) => void;
+}) {
+  const chunk = doc.seq.slice(start, start + width);
+  const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
+
+  // Bases run as plain text, broken only where an enzyme cuts, so a long
+  // sequence stays quick to draw.
+  const pieces: Array<{ text: string; cuts?: CutSite[] }> = [];
+  let from = 0;
+  for (let k = 0; k < chunk.length; k++) {
+    const cuts = sitesByBase.get(start + k);
+    if (!cuts) continue;
+    if (k > from) pieces.push({ text: chunk.slice(from, k) });
+    pieces.push({ text: chunk.slice(k, k + 1), cuts });
+    from = k + 1;
   }
+  if (from < chunk.length) pieces.push({ text: chunk.slice(from) });
+
+  return (
+    <>
+      <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
+      <div className="flex">
+        <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
+          {formatBases(start + 1)}
+        </span>
+        <span className="min-h-[1.35em] whitespace-pre" data-bases={chunk.length}>
+          {pieces.map((piece, k) => (piece.cuts
+            ? (
+              <span key={k} className="border-l border-coral" title={piece.cuts.map((c) => c.enzyme.name).join(', ')}>
+                {piece.text}
+              </span>
+            )
+            : piece.text))}
+        </span>
+      </div>
+      <div className="flex opacity-45">
+        <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
+        <span className="whitespace-pre">{complement(chunk)}</span>
+      </div>
+      {showFrames && FRAMES.map((frame) => (
+        <div key={`f${frame}`} className="flex opacity-70">
+          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+            {`+${frame + 1}`}
+          </span>
+          <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
+        </div>
+      ))}
+      {showFrames && FRAMES.map((frame) => (
+        <div key={`r${frame}`} className="flex opacity-70">
+          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+            {`-${frame + 1}`}
+          </span>
+          <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
+        </div>
+      ))}
+      {translations.map((row) => (
+        // The bar below names the feature, so the row itself carries only the letters.
+        <div key={row.featureId} className="flex" style={{ color: row.color }} title={`Translation of ${row.name}`}>
+          <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
+          <span className="whitespace-pre">{row.text}</span>
+        </div>
+      ))}
+      <AnnotationLanes doc={doc} start={start} width={width} onSelect={onSelect} />
+    </>
+  );
+});
+
+/** The right-click menu over the bases, laid out as Benchling's is. */
+function SequenceMenu({
+  x, y, hasSelection, editable, onClose, onCut, onCopy, onCopySpecial, onPaste, onDelete, onSelectAll,
+  onCreateAnnotation, onCreatePrimer,
+}: {
+  x: number;
+  y: number;
+  hasSelection: boolean;
+  editable: boolean;
+  onClose: () => void;
+  onCut: () => void;
+  onCopy: () => void;
+  onCopySpecial: (form: CopySpecial) => void;
+  onPaste: () => void;
+  onDelete: () => void;
+  onSelectAll: () => void;
+  onCreateAnnotation?: () => void;
+  onCreatePrimer?: (strand: Strand) => void;
+}) {
+  const [open, setOpen] = useState<'copy' | 'primer' | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: x, top: y });
+
+  // Keep the menu inside the window.
+  useLayoutEffect(() => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPlace({
+      left: Math.max(4, Math.min(x, window.innerWidth - rect.width - 4)),
+      top: Math.max(4, Math.min(y, window.innerHeight - rect.height - 4)),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('mousedown', away);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('mousedown', away);
+      window.removeEventListener('keydown', key);
+    };
+  }, [onClose]);
+
+  const run = (action: () => void) => () => { action(); onClose(); };
+  const item = 'flex w-full items-center justify-between gap-6 px-3 py-1 text-left hover:bg-teal/15 disabled:opacity-40 disabled:hover:bg-transparent';
+  const separator = <div className="my-1 border-t border-current/10" />;
+  const submenu = 'absolute left-full top-0 -ml-1 min-w-[210px] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]';
 
   return (
     <div
-      ref={ref}
-      className="seq-mono h-full overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
-      onMouseUp={() => { dragging.current = false; }}
-      onMouseLeave={() => { dragging.current = false; }}
+      ref={box}
+      role="menu"
+      aria-label="Sequence"
+      className="fixed z-50 min-w-[200px] rounded border border-current/15 bg-white py-1 font-sans text-[12px] shadow-lg dark:bg-[#141c30]"
+      style={place}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      {lines.map((start) => {
-        const width = Math.min(perLine, doc.seq.length - start);
-        const chunk = doc.seq.slice(start, start + width);
-        const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
-        return (
-          <div key={start} className="mb-4">
-            <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
-            <div className="flex">
-              <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
-                {formatBases(start + 1)}
-              </span>
-              <span className="whitespace-pre">
-                {[...chunk].map((base, k) => {
-                  const i = start + k;
-                  const cuts = sitesByBase.get(i);
-                  return (
-                    <span
-                      key={k}
-                      className={[
-                        'cursor-text',
-                        inSelection(i) ? 'bg-teal/35' : '',
-                        cuts ? 'border-l border-coral' : '',
-                      ].join(' ')}
-                      onMouseDown={() => beginDrag(i)}
-                      onMouseEnter={() => extendDrag(i)}
-                      title={cuts ? cuts.map((c) => c.enzyme.name).join(', ') : undefined}
-                    >
-                      {base}
-                    </span>
-                  );
-                })}
-              </span>
-            </div>
-            <div className="flex opacity-45">
-              <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
-              <span className="whitespace-pre">{complement(chunk)}</span>
-            </div>
-            {showFrames && FRAMES.map((frame) => (
-              <div key={`f${frame}`} className="flex opacity-70">
-                <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
-                  {`+${frame + 1}`}
-                </span>
-                <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
-              </div>
+      <button role="menuitem" className={item} disabled={!hasSelection || !editable} onClick={run(onCut)} onMouseEnter={() => setOpen(null)}>
+        Cut<Shortcut keys="X" />
+      </button>
+      <button role="menuitem" className={item} disabled={!hasSelection} onClick={run(onCopy)} onMouseEnter={() => setOpen(null)}>
+        Copy<Shortcut keys="C" />
+      </button>
+      <div className="relative" onMouseEnter={() => setOpen('copy')}>
+        <button
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={open === 'copy'}
+          className={item}
+          disabled={!hasSelection}
+          onClick={() => setOpen(open === 'copy' ? null : 'copy')}
+        >
+          Copy special<span aria-hidden>{'\u203A'}</span>
+        </button>
+        {open === 'copy' && hasSelection && (
+          <div role="menu" aria-label="Copy special" className={submenu}>
+            {(Object.keys(COPY_SPECIAL_LABELS) as CopySpecial[]).map((form) => (
+              <button key={form} role="menuitem" className={item} onClick={run(() => onCopySpecial(form))}>
+                {COPY_SPECIAL_LABELS[form]}
+              </button>
             ))}
-            {showFrames && FRAMES.map((frame) => (
-              <div key={`r${frame}`} className="flex opacity-70">
-                <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
-                  {`-${frame + 1}`}
-                </span>
-                <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
-              </div>
-            ))}
-            {translations.map((row) => (
-              // The bar below names the feature, so the row itself carries only the letters.
-              <div key={row.featureId} className="flex" style={{ color: row.color }} title={`Translation of ${row.name}`}>
-                <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
-                <span className="whitespace-pre">{row.text}</span>
-              </div>
-            ))}
-            <AnnotationLanes doc={doc} start={start} width={width} onSelect={onSelect} />
           </div>
-        );
-      })}
+        )}
+      </div>
+      <button role="menuitem" className={item} disabled={!editable} onClick={run(onPaste)} onMouseEnter={() => setOpen(null)}>
+        Paste<Shortcut keys="V" />
+      </button>
+      <button role="menuitem" className={item} disabled={!hasSelection || !editable} onClick={run(onDelete)} onMouseEnter={() => setOpen(null)}>
+        Delete
+      </button>
+      <button role="menuitem" className={item} onClick={run(onSelectAll)} onMouseEnter={() => setOpen(null)}>
+        Select all<Shortcut keys="A" />
+      </button>
+      {(onCreateAnnotation || onCreatePrimer) && separator}
+      {onCreateAnnotation && (
+        <button role="menuitem" className={item} disabled={!hasSelection} onClick={run(onCreateAnnotation)} onMouseEnter={() => setOpen(null)}>
+          Create annotation
+        </button>
+      )}
+      {onCreatePrimer && (
+        <div className="relative" onMouseEnter={() => setOpen('primer')}>
+          <button
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={open === 'primer'}
+            className={item}
+            disabled={!hasSelection}
+            onClick={() => setOpen(open === 'primer' ? null : 'primer')}
+          >
+            Create primer<span aria-hidden>{'\u203A'}</span>
+          </button>
+          {open === 'primer' && hasSelection && (
+            <div role="menu" aria-label="Create primer" className={submenu}>
+              <button role="menuitem" className={item} onClick={run(() => onCreatePrimer(1))}>Forward primer</button>
+              <button role="menuitem" className={item} onClick={run(() => onCreatePrimer(-1))}>Reverse primer</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+function Shortcut({ keys }: { keys: string }) {
+  return <span className="opacity-45">{isMac() ? `\u2318${keys}` : `Ctrl+${keys}`}</span>;
 }
 
 /**
@@ -305,7 +771,7 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
           const wanted = draw.strand === 1 ? x(from) + 2 : x(to) - 2 - labelWidth;
           const labelX = Math.max(0, Math.min(wanted, lineWidth - labelWidth));
           return (
-            <g key={draw.id} className="cursor-pointer" onClick={() => onSelect({ start: draw.start, end: draw.end, strand: draw.strand })}>
+            <g key={draw.id} data-annotation className="cursor-pointer" onClick={() => onSelect({ start: draw.start, end: draw.end, strand: draw.strand })}>
               <title>{draw.title}</title>
               <line
                 x1={x(from)}

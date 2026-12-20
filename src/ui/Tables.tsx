@@ -79,7 +79,7 @@ export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common &
 }
 
 export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
-  if (doc.features.length === 0) return <Empty>No features yet. Select a region and add one.</Empty>;
+  if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
     <Scroll>
       <table className="w-full text-[12px]">
@@ -128,20 +128,23 @@ export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: 
 
 export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
   onRemove: (id: string) => void;
-  onDesign: () => void;
+  /** Leave out when the panel's own Create button offers primer design. */
+  onDesign?: () => void;
 }) {
   const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
   if (doc.primers.length === 0) {
     return (
       <Empty>
         <p>No primers yet.</p>
-        <p className="mt-1">Select a region to amplify, or design a pair for the whole sequence.</p>
-        <button
-          className="mt-3 rounded bg-navy px-3 py-1.5 text-white dark:bg-teal dark:text-navy"
-          onClick={onDesign}
-        >
-          Design primers…
-        </button>
+        <p className="mt-1">Select bases on the sequence, then Create › Forward primer or Reverse primer.</p>
+        {onDesign && (
+          <button
+            className="mt-3 rounded bg-navy px-3 py-1.5 text-white dark:bg-teal dark:text-navy"
+            onClick={onDesign}
+          >
+            Design primers…
+          </button>
+        )}
       </Empty>
     );
   }
@@ -149,12 +152,14 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
     <Scroll>
       <div className="flex items-center justify-between px-3 py-2">
         <span className="opacity-60">{`${doc.primers.length} primer${doc.primers.length === 1 ? '' : 's'}`}</span>
-        <button
-          className="rounded bg-navy px-2.5 py-1 text-[12px] text-white dark:bg-teal dark:text-navy"
-          onClick={onDesign}
-        >
-          Design primers…
-        </button>
+        {onDesign && (
+          <button
+            className="rounded bg-navy px-2.5 py-1 text-[12px] text-white dark:bg-teal dark:text-navy"
+            onClick={onDesign}
+          >
+            Design primers…
+          </button>
+        )}
       </div>
       <table className="w-full text-[12px]">
         <thead>

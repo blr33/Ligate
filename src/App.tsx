@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
 import { reverseComplement, subsequence, translate } from './core/sequence';
-import { isNotebook, isProtein, type DnaSequence, type Feature, type Item, type ProteinSequence } from './core/types';
+import { isNotebook, isProtein, type DnaSequence, type Feature, type Item, type ProteinSequence, type Strand } from './core/types';
 import { PANEL_TABS, useStore, VIEWS_BY_KIND, type PanelTab, type ViewTab } from './state/store';
 import AlignmentView from './ui/AlignmentView';
 import CommandPalette from './ui/CommandPalette';
@@ -48,7 +48,7 @@ const VIEW_LABELS: Record<ViewTab, string> = {
 };
 
 const PANEL_LABELS: Record<PanelTab, string> = {
-  features: 'Features',
+  features: 'Annotations',
   primers: 'Primers',
   enzymes: 'Enzymes',
   alignments: 'Alignments',
@@ -65,6 +65,12 @@ export default function App() {
   const [filter, setFilter] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Which way the primer being created points. */
+  const [primerStrand, setPrimerStrand] = useState<Strand>(1);
+  const createPrimer = useCallback((strand: Strand) => {
+    setPrimerStrand(strand);
+    setDialog('primer');
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Open the example plasmid on first run so every view has something to show.
@@ -146,7 +152,7 @@ export default function App() {
           setOrigin: store.setOriginHere,
           toggleTopology: store.toggleTopology,
           addFeatureFromSelection: () => setDialog('feature'),
-          addPrimerFromSelection: () => setDialog('primer'),
+          addPrimerFromSelection: () => createPrimer(1),
           designPrimers: () => setDialog('design'),
           primerWizard: () => setDialog('wizard'),
           importPrimers: () => setDialog('oligos'),
@@ -165,14 +171,16 @@ export default function App() {
           chooseEnzymeSet: () => setDialog('enzymes'),
         },
       }),
-    [doc, item, store, selectedText, copy, download],
+    [doc, item, store, selectedText, copy, download, createPrimer],
   );
 
   // Menu shortcuts, so the keyboard reaches everything the menus do.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      // The sequence editor's hidden text box keeps the menu shortcuts; it
+      // handles copy, cut, paste and select-all itself.
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.dataset['seqEditor']) return;
       for (const menu of menus) {
         for (const item of menu.items) {
           if (item.shortcut && item.run && item.enabled !== false && matchesShortcut(e, item.shortcut)) {
@@ -360,7 +368,11 @@ export default function App() {
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
               {item ? (
-                <Body item={item} />
+                <Body
+                  item={item}
+                  onCreateAnnotation={() => setDialog('feature')}
+                  onCreatePrimer={createPrimer}
+                />
               ) : (
                 <StartScreen onNew={() => setDialog('new')} />
               )}
@@ -369,6 +381,10 @@ export default function App() {
             {doc && (
               <SidePanel
                 doc={doc}
+                onCreateAnnotation={() => setDialog('feature')}
+                onCreatePrimer={createPrimer}
+                onAlignReads={() => setDialog('sanger')}
+                onCompareSequences={() => setDialog('compare')}
                 onDesignPrimers={() => setDialog('wizard')}
                 onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
               />
@@ -413,6 +429,7 @@ export default function App() {
         <AddPrimerDialog
           doc={doc}
           selection={store.selection}
+          strand={primerStrand}
           onClose={() => setDialog(null)}
           onAdd={(name, sequence) => store.addPrimer({ name, sequence })}
         />
@@ -614,7 +631,11 @@ export default function App() {
   );
 }
 
-function Body({ item }: { item: Item }) {
+function Body({ item, onCreateAnnotation, onCreatePrimer }: {
+  item: Item;
+  onCreateAnnotation: () => void;
+  onCreatePrimer: (strand: Strand) => void;
+}) {
   const store = useStore();
   const cutSites = store.cutSites();
 
@@ -662,6 +683,13 @@ function Body({ item }: { item: Item }) {
           onSelect={store.select}
           showTranslation
           showFrames={store.showFrames}
+          cursor={store.cursor}
+          onPlaceCursor={store.placeCursor}
+          onType={store.typeBases}
+          onDelete={store.deleteAtCursor}
+          onCreateAnnotation={onCreateAnnotation}
+          onCreatePrimer={onCreatePrimer}
+          onMessage={store.say}
         />
       );
     default:
@@ -768,80 +796,192 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
   );
 }
 
-/** The tables that used to be views of their own, beside the sequence. */
-function SidePanel({ doc, onDesignPrimers, onExportPrimers }: {
+/**
+ * The bar down the right-hand edge, as in Benchling: an icon for each panel,
+ * with the panel itself opening to its left. Each panel carries its own
+ * Create button at the top, where Benchling puts it.
+ */
+function SidePanel({
+  doc, onCreateAnnotation, onCreatePrimer, onAlignReads, onCompareSequences, onDesignPrimers, onExportPrimers,
+}: {
   doc: DnaSequence;
+  onCreateAnnotation: () => void;
+  onCreatePrimer: (strand: Strand) => void;
+  onAlignReads: () => void;
+  onCompareSequences: () => void;
   onDesignPrimers: () => void;
   onExportPrimers: () => void;
 }) {
   const store = useStore();
   const cutSites = store.cutSites();
   const open = store.panel;
+  const hasSelection = store.selection !== null;
+  const needsSelection = hasSelection ? undefined : 'Select bases on the sequence first';
 
   return (
-    <aside className={`flex ${open ? 'w-[420px]' : 'w-10'} shrink-0 border-l border-current/10`}>
-      <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-current/10 py-2">
+    <aside className="flex shrink-0">
+      {open && (
+        <div className="flex w-[420px] min-w-0 flex-col border-l border-current/10 text-[12px]" aria-label={`${PANEL_LABELS[open]} panel`}>
+          <header className="flex items-center gap-2 border-b border-current/10 px-3 py-2">
+            <h2 className="text-[11px] font-medium uppercase tracking-[0.09em] opacity-70">{PANEL_LABELS[open]}</h2>
+            <div className="ml-auto flex items-center gap-1.5">
+              {open === 'features' && (
+                <button className={createButton} disabled={!hasSelection} title={needsSelection} onClick={onCreateAnnotation}>
+                  + Create annotation
+                </button>
+              )}
+              {open === 'primers' && (
+                <DropButton
+                  label="+ Create"
+                  items={[
+                    { label: 'Forward primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(1) },
+                    { label: 'Reverse primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(-1) },
+                    { label: 'Primer wizard…', run: onDesignPrimers },
+                  ]}
+                />
+              )}
+              {open === 'alignments' && (
+                <DropButton
+                  label="+ Create alignment"
+                  items={[
+                    { label: 'Align sequencing reads to this sequence…', run: onAlignReads },
+                    { label: 'Compare sequences…', run: onCompareSequences },
+                  ]}
+                />
+              )}
+              <button
+                className="rounded px-1.5 py-0.5 opacity-50 hover:bg-current/10 hover:opacity-100"
+                aria-label="Close panel"
+                title="Close panel"
+                onClick={() => store.setPanel(open)}
+              >
+                ×
+              </button>
+            </div>
+          </header>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {open === 'features' && (
+              <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />
+            )}
+            {open === 'primers' && (
+              <>
+                <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} />
+                <PrimerLibrary
+                  doc={doc}
+                  oligos={store.oligos}
+                  onUse={store.usePrimerHere}
+                  onChange={store.updateOligo}
+                  onRemove={store.removeOligo}
+                  onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence }])}
+                  onImportText={(text) => {
+                    const table = parseOligoTable(text);
+                    store.addOligos(oligosToPrimers(table.rows));
+                    store.say(table.rows.length === 0
+                      ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
+                      : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
+                  }}
+                  onExport={onExportPrimers}
+                  onSelect={store.select}
+                />
+              </>
+            )}
+            {open === 'enzymes' && (
+              <EnzymesTable
+                doc={doc}
+                cutSites={cutSites}
+                onlyUniqueCutters={store.onlyUniqueCutters}
+                onSelect={store.select}
+              />
+            )}
+            {open === 'alignments' && (
+              <AlignmentView
+                alignments={store.alignments}
+                activeId={store.activeAlignmentId}
+                onSelect={store.setActiveAlignment}
+                onRemove={store.removeAlignment}
+                onDescribe={store.describeRun}
+              />
+            )}
+            {open === 'history' && <HistoryList doc={doc} />}
+          </div>
+        </div>
+      )}
+      <nav className="flex w-16 shrink-0 flex-col items-center gap-1 border-l border-current/10 py-2" aria-label="Panels">
         {PANEL_TABS.map((tab) => (
           <button
             key={tab}
             className={[
-              'w-8 rounded py-2 text-[10px] [writing-mode:vertical-rl]',
-              open === tab ? 'bg-teal/20 text-teal' : 'opacity-60 hover:opacity-100',
+              'flex w-[60px] flex-col items-center gap-0.5 rounded py-1.5 text-[9px] leading-tight',
+              open === tab ? 'bg-teal/20 text-teal' : 'opacity-60 hover:bg-current/5 hover:opacity-100',
             ].join(' ')}
             aria-pressed={open === tab}
+            aria-label={PANEL_LABELS[tab]}
+            title={PANEL_LABELS[tab]}
             onClick={() => store.setPanel(tab)}
           >
-            {PANEL_LABELS[tab]}
+            <PanelIcon tab={tab} />
+            <span aria-hidden>{PANEL_LABELS[tab]}</span>
           </button>
         ))}
-      </div>
-      {open && (
-        <div className="min-w-0 flex-1 overflow-auto text-[12px]">
-          {open === 'features' && (
-            <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />
-          )}
-          {open === 'primers' && (
-            <>
-              <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} onDesign={onDesignPrimers} />
-              <PrimerLibrary
-                doc={doc}
-                oligos={store.oligos}
-                onUse={store.usePrimerHere}
-                onChange={store.updateOligo}
-                onRemove={store.removeOligo}
-                onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence }])}
-                onImportText={(text) => {
-                  const table = parseOligoTable(text);
-                  store.addOligos(oligosToPrimers(table.rows));
-                  store.say(table.rows.length === 0
-                    ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
-                    : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
-                }}
-                onExport={onExportPrimers}
-                onSelect={store.select}
-              />
-            </>
-          )}
-          {open === 'enzymes' && (
-            <EnzymesTable
-              doc={doc}
-              cutSites={cutSites}
-              onlyUniqueCutters={store.onlyUniqueCutters}
-              onSelect={store.select}
-            />
-          )}
-          {open === 'alignments' && (
-            <AlignmentView
-              alignments={store.alignments}
-              activeId={store.activeAlignmentId}
-              onSelect={store.setActiveAlignment}
-              onRemove={store.removeAlignment}
-              onDescribe={store.describeRun}
-            />
-          )}
-          {open === 'history' && <HistoryList doc={doc} />}
-        </div>
-      )}
+      </nav>
     </aside>
   );
+}
+
+const createButton = 'rounded bg-navy px-2.5 py-1 text-[12px] text-white disabled:opacity-40 dark:bg-teal dark:text-navy';
+
+/** A Create button that opens a short list of what can be made. */
+function DropButton({ label, items }: {
+  label: string;
+  items: Array<{ label: string; run: () => void; disabled?: boolean; title?: string }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('mousedown', away);
+    return () => window.removeEventListener('mousedown', away);
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button className={createButton} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {`${label} \u25BE`}
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-40 mt-1 min-w-[240px] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]">
+          {items.map((item) => (
+            <button
+              key={item.label}
+              role="menuitem"
+              className="block w-full px-3 py-1.5 text-left hover:bg-teal/15 disabled:opacity-40 disabled:hover:bg-transparent"
+              disabled={item.disabled}
+              title={item.title}
+              onClick={() => { setOpen(false); item.run(); }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Line icons for the right-hand bar. */
+function PanelIcon({ tab }: { tab: PanelTab }) {
+  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (tab) {
+    case 'features':
+      // A tag: an annotation on the sequence.
+      return <svg {...common}><path d="M3 12V4h8l10 10-8 8L3 12z" /><circle cx="7.5" cy="8.5" r="1.3" /></svg>;
+    case 'enzymes':
+      return <svg {...common}><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12" /></svg>;
+    case 'primers':
+      return <svg {...common}><path d="M3 12h16M14 7l5 5-5 5" /><path d="M3 18h7" opacity="0.5" /></svg>;
+    case 'alignments':
+      return <svg {...common}><path d="M4 6h16M4 12h10M8 18h12" /></svg>;
+    case 'history':
+      return <svg {...common}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
+  }
 }
