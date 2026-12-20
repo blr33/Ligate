@@ -31,6 +31,8 @@ export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
 export interface Folder {
+  /** Absent for the workspace-wide primer repository. */
+  primerFolderId?:string;
   project?:boolean;
   id: string;
   name: string;
@@ -147,6 +149,7 @@ interface AppState {
   selectFolder:(id:string|null)=>void;
   renameItem:(id:string,name:string)=>void;
   createFolder: (name: string, parentId?: string | null,project?:boolean) => Folder;
+  assignPrimerFolder: (projectId:string,folderId?:string)=>void;
   renameFolder: (id: string, name: string) => void;
   removeFolder: (id: string) => void;
   moveItem: (itemId: string, folderId: string | null) => void;
@@ -690,13 +693,20 @@ export const useStore = create<AppState>((rawSet, get) => {
     return folder;
   },
 
+  assignPrimerFolder:(projectId,folderId)=>set(s=>{
+    if(folderId&&!s.folders.some(f=>f.id===folderId))return s;
+    return {folders:s.folders.map(f=>f.project&&f.id===projectId?{...f,primerFolderId:folderId}:f)};
+  }),
   renameFolder: (id, name) =>
     set((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, name } : f)) })),
 
   removeFolder: (id) =>
     set((s) => {
+      if(s.folders.some(f=>f.id!==id&&f.primerFolderId===id)){
+        return {statusMessage:'Assign another primer directory to the linked project before removing this folder.'};
+      }
       if(s.oligos.some(o=>o.repositoryId===id)){
-        return {statusMessage:'Move or remove the project’s saved primers before removing this project.'};
+        return {statusMessage:'Move or remove the saved primers before removing this directory.'};
       }
       // Anything inside moves up to where the folder was, rather than vanishing.
       const folder = s.folders.find((f) => f.id === id);

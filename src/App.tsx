@@ -15,7 +15,7 @@ import { ActionMenu, type Action } from './ui/ActionMenu';
 import { AttachDialog } from './ui/PrimerReview';
 import Visibility, { type Tracks } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
-import Modal, { DialogNavigation } from './ui/Modal';
+import Modal, { DialogNavigation,buttonClass,primaryButtonClass } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
@@ -98,9 +98,42 @@ export default function App() {
   const [repositoryOpen,setRepositoryOpen]=useState(false);
   useEffect(()=>{if(store.panel==='primers')setRepositoryOpen(false);},[store.panel]);
   const [importText,setImportText]=useState('');
-  const [scope,setScope]=useState('');
-  const projects=store.folders.filter(f=>f.project||store.oligos.some(p=>p.repositoryId===f.id));
-  const repositoryId=projects.find(p=>p.id===scope)?.id;
+  const [assignment,setAssignment]=useState<{projectId:string;directory:string}|null>(null);
+  const assigning=store.folders.find(f=>f.project&&f.id===assignment?.projectId);
+  const foldersById=useMemo(()=>new Map(store.folders.map(f=>[f.id,f])),[store.folders]);
+  const activeProject=useMemo(()=>{
+    let folder=foldersById.get((item&&store.folderOf[item.id])||store.destinationId||'');
+    const seen=new Set<string>();
+    while(folder&&!folder.project&&folder.parentId&&!seen.has(folder.id)){
+      seen.add(folder.id);
+      folder=foldersById.get(folder.parentId);
+    }
+    return folder?.project?folder:undefined;
+  },[item,store.folderOf,store.destinationId,foldersById]);
+  const [scope,setScope]=useState<string|null>(null);
+  useEffect(()=>setScope(null),[activeProject?.id,activeProject?.primerFolderId]);
+  useEffect(()=>{if(!repositoryOpen)setScope(null);},[repositoryOpen]);
+  const projects=useMemo(()=>{
+    const used=new Set([...store.oligos.map(p=>p.repositoryId),...store.folders.map(f=>f.primerFolderId)]);
+    return store.folders.filter(f=>f.project||used.has(f.id));
+  },[store.folders,store.oligos]);
+  const repositoryId=foldersById.get(scope??activeProject?.primerFolderId??'')?.id;
+  function openRepository(directory?:string){
+    setScope(directory??'');
+    if(store.panel==='primers')store.setPanel(null);
+    setRepositoryOpen(true);
+  }
+  function directoryLabel(id:string){
+    const names:string[]=[];
+    const seen=new Set<string>();
+    let folder=foldersById.get(id);
+    while(folder&&!seen.has(folder.id)){
+      names.unshift(folder.name);
+      seen.add(folder.id);
+      folder=foldersById.get(folder.parentId??'');
+    }
+    return names.join(' / ');
+  }
   const saved=useMemo(()=>store.oligos.filter(p=>p.repositoryId===repositoryId),[store.oligos,repositoryId]);
   const csvPath=useMemo(()=>repositoryPath(store,repositoryId),[store.folders,repositoryId]);
   const folderTrigger=useRef<HTMLButtonElement>(null);
@@ -468,20 +501,20 @@ export default function App() {
 
   const csvLocation=(id?:string)=>{
     const file=id===repositoryId?csvPath:repositoryPath(store,id);
-    return workspacePath?workspacePath+'/'+file:'Browser storage · No CSV on disk';
+    return workspacePath?workspacePath+'/'+file:'Browser only · No local CSV';
   };
   const repositorySelector=<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
     <select className="min-w-0 max-w-full bg-transparent py-1 font-medium" aria-label="Primer repository scope"
       value={repositoryId??''} onChange={e=>setScope(e.target.value)}>
       <option value="">Global · All projects in workspace</option>
-      {projects.map(f=><option key={f.id} value={f.id}>Project · {f.name}</option>)}
+      {projects.map(f=><option key={f.id} value={f.id}>{f.project?'Project':'Folder'} · {directoryLabel(f.id)}</option>)}
     </select>
     <span className="break-all text-[11px] opacity-70">{csvLocation(repositoryId)}</span>
   </div>;
   const repository=<div className="text-xs">
     <div className="px-3 pt-2">
       {repositorySelector}
-      {!workspacePath&&<button className="text-[11px] underline" onClick={chooseFolder}>Choose workspace folder for {csvPath}</button>}
+      {!workspacePath&&<button className="text-[11px] underline" onClick={chooseFolder}>Set local workspace for {csvPath}</button>}
     </div>
                 <PrimerLibrary key={repositoryId??'global'}
                   doc={doc}
@@ -530,6 +563,10 @@ export default function App() {
         else if(folder)setPopup({x,y,label:folder.name,actions:[
           {label:'New folder…',run:()=>setExplorer({kind:'folder',parent:folder})},
           {label:'Create files here',run:()=>store.selectFolder(folder.id)},
+          ...(folder.project?[{label:'Primer directory',children:[
+            {label:'Open primer directory',run:()=>openRepository(folder.primerFolderId)},
+            {label:'Assign primer directory…',run:()=>setAssignment({projectId:folder.id,directory:folder.primerFolderId??''})},
+          ]}]:[]),
           {label:'Rename…',run:()=>setExplorer({kind:'renameFolder',folder})},
           {label:'Remove '+(folder.project?'project':'folder')+'…',run:()=>{
             if(window.confirm('Remove “'+folder.name+'” and move its contents up one level?'))store.removeFolder(folder.id);
@@ -597,6 +634,26 @@ export default function App() {
       {popup && <ActionMenu {...popup} close={()=>setPopup(null)}/>}
       {historyItem && <Modal title={'Version history · '+historyItem.name} onClose={()=>setHistoryItem(null)}>
         <Versions id={historyItem.id} close={()=>setHistoryItem(null)}/>
+      </Modal>}
+      {assigning && assignment && <Modal title="Assign primer directory" onClose={()=>setAssignment(null)} footer={<>
+        <button className={buttonClass} onClick={()=>setAssignment(null)}>Cancel</button>
+        <button className={primaryButtonClass} onClick={()=>{
+          store.assignPrimerFolder(assigning.id,assignment.directory||undefined);
+          openRepository(assignment.directory);
+          setAssignment(null);
+        }}>Assign and open</button>
+      </>}>
+        <label className="block font-medium">Default repository for {assigning.name}
+          <select aria-label="Primer directory" className="mt-2 w-full rounded border border-current/20 bg-transparent p-2"
+            value={assignment.directory} onChange={e=>setAssignment({...assignment,directory:e.target.value})}>
+            <option value="">Global · Workspace root</option>
+            <option value={assigning.id}>This project · {assigning.name}</option>
+            {store.folders.filter(f=>f.id!==assigning.id).map(f=>
+              <option key={f.id} value={f.id}>{directoryLabel(f.id)}</option>)}
+          </select>
+        </label>
+        <p className="mt-2 break-all text-[11px] opacity-70">{csvLocation(assignment.directory||undefined)}</p>
+        <p className="mt-3">Existing primers stay in their original directories. Projects using the same directory share its primers.</p>
       </Modal>}
       {explorer && <ExplorerDialog action={explorer} path={workspacePath} choose={chooseFolder} close={()=>{setExplorer(null);setFilter('');}}/>}
 

@@ -138,6 +138,10 @@ export class Project {
     const actual=await locateRecords(this.disk,tree.files,m.records);
     const recovered=reconcileFolders(data.folders,original.paths,tree.directories,m.records,actual);
     data.folders=recovered.folders;data.folderOf=recovered.folderOf;
+    for(const project of data.folders){
+      if(project.primerFolderId&&!data.folders.some(f=>f.id===project.primerFolderId))
+        throw Error('Missing primer directory for '+project.name+'. Restore the folder and reopen this workspace.');
+    }
     for(const {id,path:previous} of m.records){
       const path=actual.get(id)!;
       if(path!==previous)this.relocated++;
