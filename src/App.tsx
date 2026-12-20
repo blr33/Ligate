@@ -13,12 +13,12 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  OrfDialog, RestrictionCloneDialog,
+  GelDialog, OrfDialog, RestrictionCloneDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
-type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'enzymes' | 'clone' | null;
+type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -101,6 +101,7 @@ export default function App() {
           designPrimers: () => setDialog('design'),
           detectFeatures: () => setDialog('detect'),
           findOrfs: () => setDialog('orfs'),
+          simulateGel: () => setDialog('gel'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -275,6 +276,9 @@ export default function App() {
             store.say(`Added ${features.length} reading frame${features.length === 1 ? '' : 's'} as features.`);
           }}
         />
+      )}
+      {dialog === 'gel' && doc && (
+        <GelDialog doc={doc} enzymeSet={store.enzymeSet} onClose={() => setDialog(null)} />
       )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog

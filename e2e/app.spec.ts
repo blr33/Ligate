@@ -141,3 +141,14 @@ test('shows a primer with a mismatched tail', async ({ page }) => {
   // The binding site is marked with the number of mismatched tail bases.
   await expect(page.getByRole('cell', { name: /✕/ })).toBeVisible();
 });
+
+test('simulates an agarose gel', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Enzymes' }).click();
+  await page.getByRole('menuitem', { name: 'Simulate Agarose Gel…' }).click();
+  const gel = page.getByRole('img', { name: /Simulated agarose gel of pDemo/ });
+  await expect(gel).toBeVisible();
+  // A ladder lane, an uncut lane, and a lane for each enzyme that cuts.
+  await expect(gel.getByText('Ladder', { exact: true })).toBeVisible();
+  await expect(gel.getByText('Uncut', { exact: true })).toBeVisible();
+  expect(await gel.locator('rect').count()).toBeGreaterThan(10);
+});

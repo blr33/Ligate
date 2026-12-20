@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
-import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName } from '../core/enzymes';
+import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
+import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
 import { restrictionClone } from '../core/cloning';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
@@ -473,6 +474,146 @@ export function OrfDialog({ doc, onAdd, onSelect, onClose }: {
           </table>
         </div>
       )}
+    </Modal>
+  );
+}
+
+export function GelDialog({ doc, enzymeSet, onClose }: {
+  doc: DnaSequence;
+  enzymeSet: Enzyme[];
+  onClose: () => void;
+}) {
+  const [percent, setPercent] = useState(1);
+  const [ladder, setLadder] = useState<'1kb' | '100bp'>('1kb');
+
+  // A gel has room for a handful of lanes. An enzyme that cuts two to six times
+  // gives a pattern worth looking at; one that cuts once only linearises the
+  // plasmid, and one that cuts many times gives a smear, so those come last.
+  const MAX_LANES = 6;
+  const { cutters, extra } = useMemo(() => {
+    const rank = (cuts: number) => (cuts >= 2 && cuts <= 6 ? 0 : cuts === 1 ? 1 : 2);
+    const cutting = enzymeSet
+      .map((enzyme) => ({ enzyme, cuts: findCutSites(doc, [enzyme]).length }))
+      .filter((e) => e.cuts > 0)
+      .sort((a, b) => rank(a.cuts) - rank(b.cuts) || a.cuts - b.cuts || a.enzyme.name.localeCompare(b.enzyme.name));
+    return {
+      cutters: cutting.slice(0, MAX_LANES).map((e) => e.enzyme),
+      extra: Math.max(0, cutting.length - MAX_LANES),
+    };
+  }, [doc, enzymeSet]);
+
+  const lanes = useMemo(() => {
+    const digests = cutters.map((e) => [e]);
+    if (cutters.length > 1) digests.push(cutters);
+    return simulateGel(doc, digests, { percent, ladder: ladder === '1kb' ? LADDER_1KB : LADDER_100BP });
+  }, [doc, cutters, percent, ladder]);
+
+  const laneWidth = 80;
+  const bandWidth = 48;
+  const leftMargin = 44;
+  const gelHeight = 330;
+  const width = Math.max(260, leftMargin + lanes.length * laneWidth + 10);
+
+  return (
+    <Modal
+      title="Agarose gel"
+      wide
+      onClose={onClose}
+      footer={<button className={primaryButtonClass} onClick={onClose}>Close gel</button>}
+    >
+      <div className="mb-3 flex items-end gap-4">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Agarose</span>
+          <select className={inputClass} value={percent} onChange={(e) => setPercent(Number(e.target.value))}>
+            {[0.7, 0.8, 1, 1.5, 2].map((p) => <option key={p} value={p}>{`${p}%`}</option>)}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Ladder</span>
+          <select className={inputClass} value={ladder} onChange={(e) => setLadder(e.target.value as '1kb' | '100bp')}>
+            <option value="1kb">1 kb</option>
+            <option value="100bp">100 bp</option>
+          </select>
+        </label>
+      </div>
+
+      {cutters.length === 0 ? (
+        <p className="mb-3 text-amber">
+          None of the chosen enzymes cut {doc.name}. Choose others under Enzymes › Choose Enzymes.
+        </p>
+      ) : (
+        <p className="mb-2 opacity-65">
+          {`A lane for each of ${cutters.length} enzyme${cutters.length === 1 ? '' : 's'} that cut ${doc.name}, and one with all of them together.`}
+          {extra > 0 ? ` ${extra} more cut it; narrow the set under Enzymes › Choose Enzymes to see those instead.` : ''}
+        </p>
+      )}
+
+      <div className="overflow-x-auto">
+        <svg
+          width={width}
+          height={gelHeight + 34}
+          role="img"
+          aria-label={`Simulated agarose gel of ${doc.name}`}
+          className="rounded bg-[#10151f]"
+        >
+          {lanes.map((lane, i) => {
+            const x = leftMargin + i * laneWidth;
+            // Bands that nearly touch would have labels on top of one another.
+            let lastLabel = -99;
+            return (
+              <g key={lane.name}>
+                <text x={x + bandWidth / 2} y={14} textAnchor="middle" fontSize="9" fill="#93a0ba">
+                  {lane.name.length > 11 ? `${lane.name.slice(0, 10)}…` : lane.name}
+                </text>
+                {/* The well each lane was loaded into. */}
+                <rect x={x} y={20} width={bandWidth} height={5} fill="#1d2640" />
+                {lane.bands.map((band) => {
+                  const y = 20 + band.distance * gelHeight;
+                  const labelled = y - lastLabel >= 9;
+                  if (labelled) lastLabel = y;
+                  return (
+                    <g key={band.length}>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={bandWidth}
+                        height={Math.min(7, 3 + Math.log10(band.length * band.count) * 0.9)}
+                        rx={1.5}
+                        fill={i === 0 ? '#5d6e92' : '#22c3a6'}
+                        opacity={0.55 + Math.min(0.45, band.count * 0.2)}
+                      />
+                      <title>{`${formatBases(band.length)} bp${band.count > 1 ? ` × ${band.count}` : ''}`}</title>
+                      {labelled && (
+                        <text
+                          x={i === 0 ? x - 4 : x + laneWidth - 6}
+                          y={y + 6}
+                          fontSize="8"
+                          textAnchor="end"
+                          fill="#7f8ca8"
+                        >
+                          {formatBases(band.length)}
+                          {band.count > 1 ? ` ×${band.count}` : ''}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+                {lane.uncut && (
+                  <text x={x + bandWidth / 2} y={gelHeight + 30} textAnchor="middle" fontSize="8" fill="#b08968">
+                    uncut
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      <p className="mt-2 text-[11px] opacity-55">
+        Band positions follow the logarithm of fragment length, which is how a gel separates DNA.
+        They show where bands sit relative to one another, not the millimetres of a particular run.
+        A lane marked “uncut” holds circular DNA, which runs at a position supercoiling decides.
+      </p>
     </Modal>
   );
 }
