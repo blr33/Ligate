@@ -1,3 +1,4 @@
+import {defaultTracks,type Track,type Tracks} from './tracks';
 import { create } from 'zustand';
 import type { CutSite, Enzyme } from '../core/enzymes';
 import { COMMON_ENZYMES, findCutSites } from '../core/enzymes';
@@ -42,6 +43,20 @@ export interface Selection {
 }
 
 interface AppState {
+  tracks:Tracks;
+  hidden:Set<string>;
+  linearSplit:boolean;
+  zoom:number;
+  rotation:number;
+  sequenceZoom:number;
+  linearZoom:number;
+  adjustMap:(key:'zoom'|'rotation'|'sequenceZoom'|'linearZoom',value:number,continuous:boolean)=>void;
+  sidebarOpen:boolean;
+  searchOpen:boolean;
+  setDisplay:(patch:Partial<Pick<AppState,'zoom'|'rotation'|'linearSplit'|'sidebarOpen'|'searchOpen'>>)=>void;
+  toggleTrack:(key:Track)=>void;
+  toggleHidden:(id:string)=>void;
+  beginGesture:()=>void;
   closedTabs: string[];
   loadProject: (data:Tracked)=>void;
   documents: DnaSequence[];
@@ -95,6 +110,7 @@ interface AppState {
   closeItem: (id: string) => void;
   openFromText: (name: string, text: string) => number;
   /** Add what a file reader made: sequences and proteins. Returns how many. */
+  importTree:(root:string,parent:string|null,rows:{path:string;records:Item[]}[])=>void;
   addImported: (dna: DnaSequence[], proteins: ProteinSequence[]) => number;
   closeDocument: (id: string) => void;
   setActive: (id: string) => void;
@@ -143,7 +159,7 @@ interface AppState {
   /** Backspace (backward) or Delete (forward): the selection, or one base beside the cursor. */
   deleteAtCursor: (direction: 'backward' | 'forward') => void;
   deleteSelection: () => void;
-  copyItem: (sourceId: string, name?: string, folder?: string | null) => void;
+  copyItem: (sourceId: string, name?: string, folder?: string | null, version?:Item) => void;
   reverseComplementActive: () => void;
   setOriginHere: () => void;
   toggleTopology: () => void;
@@ -159,11 +175,7 @@ function inheritFolder(state: { activeId: string | null; folderOf: Record<string
   return where === undefined ? state.folderOf : { ...state.folderOf, [id]: where };
 }
 
-/**
- * The parts of the state that an undo puts back. Everything else, such as
- * which view is open or what is selected, is where you are rather than what
- * you have, so it is left alone.
- */
+// Only record data goes to disk. Display and navigation belong to session history.
 const TRACKED = ['documents', 'proteins', 'notes', 'folders', 'folderOf', 'oligos', 'alignments'] as const;
 export type Tracked = Pick<AppState, (typeof TRACKED)[number]>;
 
@@ -179,9 +191,12 @@ export function trackedOf(state: AppState): Tracked {
   };
 }
 
-/** Which tracked parts a change touched. Every change makes new objects. */
-function changedKeys(before: Tracked, after: Tracked): string[] {
-  return TRACKED.filter((key) => before[key] !== after[key]);
+const HISTORY = [...TRACKED, 'tracks','hidden','linearSplit','zoom','rotation','sequenceZoom','linearZoom','showEnzymes','onlyUniqueCutters',
+  'showFrames','enzymeSet','theme','view','panel','activeId','closedTabs','collapsed','activeAlignmentId',
+  'sidebarOpen','searchOpen','selection','cursor'] as const;
+type Snapshot=Pick<AppState,(typeof HISTORY)[number]>;
+function snapshot(state:AppState):Snapshot {
+  return Object.fromEntries(HISTORY.map(key=>[key,state[key]])) as Snapshot;
 }
 
 const MAX_UNDO = 60;
@@ -189,8 +204,9 @@ const MAX_UNDO = 60;
 const COALESCE_MS = 900;
 
 export const useStore = create<AppState>((rawSet, get) => {
-  let past: Array<{ state: Tracked; keys: string }> = [];
-  let future: Tracked[] = [];
+  let past: Array<{ state: Snapshot; keys: string }> = [];
+  let future: Snapshot[] = [];
+  let gesture=0;
   let lastPushAt = 0;
   let restoring = false;
   // Keep the original region fixed across successive Shift-clicks, even across panes.
@@ -206,22 +222,25 @@ export const useStore = create<AppState>((rawSet, get) => {
    */
   const set: typeof rawSet = ((partial: unknown, replace?: unknown) => {
     if (restoring) return (rawSet as (p: unknown, r?: unknown) => void)(partial, replace);
-    const before = trackedOf(get());
+    const before = snapshot(get());
     (rawSet as (p: unknown, r?: unknown) => void)(partial, replace);
-    const after = trackedOf(get());
-    const keys = changedKeys(before, after);
-    if (keys.length === 0) return;
-
+    const after = get();
+    const keys = HISTORY.filter(key=>before[key]!==after[key]);
+    const action=run;
+    run=null;
+    if (!keys.length) return;
+    const pointing=keys.every(key=>key==='selection'||key==='cursor');
+    if(pointing && before.cursor===after.cursor && before.selection?.start===after.selection?.start &&
+      before.selection?.end===after.selection?.end && before.selection?.strand===after.selection?.strand)return;
     const now = Date.now();
-    const signature = run ?? keys.join(',');
-    run = null;
+    const signature = action ?? (pointing?'range:'+gesture:keys.join(','));
     const previous = past[past.length - 1];
     // Only a run of edits of the same kind collapses; creating something and
     // then editing it stay two steps.
     const sameRun = previous !== undefined
       && previous.keys === signature
-      && signature.startsWith('edit:')
-      && now - lastPushAt < COALESCE_MS;
+      && (signature.startsWith('range:') || (signature.startsWith('gesture:') && now-lastPushAt<350) ||
+          (signature.startsWith('edit:') && now - lastPushAt < COALESCE_MS));
     if (!sameRun) {
       past = [...past, { state: before, keys: signature }].slice(-MAX_UNDO);
     }
@@ -233,7 +252,8 @@ export const useStore = create<AppState>((rawSet, get) => {
     const previous = past[past.length - 1];
     if (previous === undefined) return false;
     past = past.slice(0, -1);
-    future = [trackedOf(get()), ...future];
+    future = [snapshot(get()), ...future];
+    regionAnchor=null; lastPushAt=0; gesture++;
     restoring = true;
     rawSet(previous.state as Partial<AppState>);
     restoring = false;
@@ -244,7 +264,8 @@ export const useStore = create<AppState>((rawSet, get) => {
     const next = future[0];
     if (next === undefined) return false;
     future = future.slice(1);
-    past = [...past, { state: trackedOf(get()), keys: 'redo' }];
+    past = [...past, { state: snapshot(get()), keys: 'redo' }];
+    regionAnchor=null; lastPushAt=0; gesture++;
     restoring = true;
     rawSet(next as Partial<AppState>);
     restoring = false;
@@ -252,11 +273,27 @@ export const useStore = create<AppState>((rawSet, get) => {
   };
 
   return ({
+  tracks:defaultTracks,hidden:new Set(),linearSplit:false,zoom:1,
+  sidebarOpen:typeof window==='undefined'||window.innerWidth>=960,searchOpen:false,
+  rotation:0,sequenceZoom:1,linearZoom:1,
+  adjustMap:(key,value,continuous)=>{
+    if(!Number.isFinite(value)||value===get()[key])return;
+    if(continuous)run='gesture:'+key;
+    set({[key]:value});
+  },
+  beginGesture:()=>{gesture++;},
+  setDisplay:patch=>set(patch),
+  toggleTrack:key=>set(s=>({tracks:{...s.tracks,[key]:!s.tracks[key]}})),
+  toggleHidden:id=>set(s=>{
+    const hidden=new Set(s.hidden);
+    if(!hidden.delete(id))hidden.add(id);
+    return {hidden};
+  }),
   closedTabs: [],
   loadProject: data=>{
     past=[];future=[];run=null;regionAnchor=null;
     const first=data.documents[0]??data.proteins[0]??data.notes[0];
-    rawSet({...data,activeId:first?.id??null,closedTabs:[],collapsed:[],selection:null,cursor:null,
+    rawSet({...data,hidden:new Set(),zoom:1,rotation:0,activeId:first?.id??null,closedTabs:[],collapsed:[],selection:null,cursor:null,
       panel:null,activeAlignmentId:null,view:first?.kind==='notebook'?'entry':first?.kind==='protein'?'protein':'sequence'});
   },
   documents: [],
@@ -331,6 +368,36 @@ export const useStore = create<AppState>((rawSet, get) => {
     }));
     return docs.length;
   },
+
+  importTree:(name,parentId,rows)=>set(s=>{
+    const root={id:newId('folder'),name,parentId};
+    const folders=[...s.folders,root],folderOf={...s.folderOf};
+    const documents=[...s.documents],proteins=[...s.proteins],notes=[...s.notes];
+    const created=new Map<string,string>();
+    const closedTabs=[...s.closedTabs];
+    for(const row of rows){
+      let id=root.id;
+      for(const part of row.path.split('/').slice(0,-1)){
+        const key=id+'/'+part;
+        let child=created.get(key);
+        if(!child){
+          child=newId('folder');
+          folders.push({id:child,name:part,parentId:id});
+          created.set(key,child);
+        }
+        id=child;
+      }
+      for(const record of row.records){
+        folderOf[record.id]=id;
+        closedTabs.push(record.id);
+        if(record.kind==='notebook')notes.push(record);
+        else if(record.kind==='protein')proteins.push(record);
+        else documents.push(record);
+      }
+    }
+    return {folders,folderOf,documents,proteins,notes,closedTabs,sidebarOpen:true,
+      collapsed:s.collapsed.filter(id=>id!==parentId)};
+  }),
 
   addImported: (dna, proteins) => {
     const count = dna.length + proteins.length;
@@ -418,12 +485,10 @@ export const useStore = create<AppState>((rawSet, get) => {
   closeItem: id=>{
     const state=get();
     const closedTabs=[...state.closedTabs,id];
-    set({closedTabs});
-    if(id===state.activeId){
-      const next=state.items().filter(item=>!closedTabs.includes(item.id)).at(-1);
-      if(next) state.setActive(next.id);
-      else set({activeId:null,selection:null,cursor:null,panel:null});
-    }
+    if(id!==state.activeId){set({closedTabs});return;}
+    const next=state.items().filter(item=>!closedTabs.includes(item.id)).at(-1);
+    set({closedTabs,activeId:next?.id??null,selection:null,cursor:null,panel:null,
+      view:next?.kind==='protein'?'protein':next?.kind==='notebook'?'entry':'sequence'});
   },
 
   closeDocument: (id) =>
@@ -446,7 +511,7 @@ export const useStore = create<AppState>((rawSet, get) => {
           ? 'notebook'
           : 'dna';
       const views: readonly ViewTab[] = VIEWS_BY_KIND[kind];
-      return { closedTabs:s.closedTabs.filter(tab=>tab!==id),activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
+      return { closedTabs:s.closedTabs.includes(id)?s.closedTabs.filter(tab=>tab!==id):s.closedTabs,activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
     }),
   setView: (view) => set({ view }),
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
@@ -498,11 +563,11 @@ export const useStore = create<AppState>((rawSet, get) => {
       let oligo = saved.get(row.sequence);
       if (!oligo) {
         const id = newId('oligo');
-        oligo = {...row,id,oligoId:id,addedAt:new Date().toISOString()};
+        oligo = {...row,site:undefined,id,oligoId:id,addedAt:new Date().toISOString()};
         fresh.push(oligo);
         saved.set(row.sequence,oligo);
       }
-      additions.push({...oligo,id:newId('primer'),oligoId:oligo.id});
+      additions.push({...oligo,site:row.site,overhang:row.overhang??oligo.overhang,id:newId('primer'),oligoId:oligo.id});
       attached.add(row.sequence);
     }
     if (!additions.length) return;
@@ -537,7 +602,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       get().say('Nothing to undo.');
       return;
     }
-    set({ selection: null, statusMessage: 'Undone.' });
+    set({ statusMessage: 'Undone.' });
   },
 
   redo: () => {
@@ -545,7 +610,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       get().say('Nothing to redo.');
       return;
     }
-    set({ selection: null, statusMessage: 'Redone.' });
+    set({ statusMessage: 'Redone.' });
   },
 
   canUndo: () => past.length > 0,
@@ -653,7 +718,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     const doc = get().active();
     if (!doc) return;
     get().update(doc.id, (d) => replaceRange(d, start, end, bases));
-    get().select(null);
+    rawSet({selection:null});
     get().say(start === end
       ? `Inserted ${bases.length} bases at ${start + 1}.`
       : `Replaced bases ${start + 1}\u2013${end}.`);
@@ -668,7 +733,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     const start = selection ? selection.start : Math.min(cursor ?? doc.seq.length, doc.seq.length);
     const end = selection ? selection.end : start;
     get().update(doc.id, (d) => replaceRange(d, start, end, bases));
-    set({ selection: null, cursor: start + bases.length });
+    rawSet({ selection: null, cursor: start + bases.length });
     if (bases.length > 1 || selection) {
       get().say(selection
         ? `Replaced ${formatCount(end - start)} with ${formatCount(bases.length)}.`
@@ -682,7 +747,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     const { selection, cursor } = get();
     if (selection) {
       get().update(doc.id, (d) => deleteRange(d, selection.start, selection.end));
-      set({ selection: null, cursor: selection.start });
+      rawSet({ selection: null, cursor: selection.start });
       get().say(`Deleted ${formatCount(selection.end - selection.start)}.`);
       return;
     }
@@ -691,7 +756,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     const [start, end] = direction === 'backward' ? [at - 1, at] : [at, at + 1];
     if (start < 0 || end > doc.seq.length) return;
     get().update(doc.id, (d) => deleteRange(d, start, end));
-    set({ cursor: start });
+    rawSet({ cursor: start });
   },
 
   deleteSelection: () => {
@@ -700,12 +765,12 @@ export const useStore = create<AppState>((rawSet, get) => {
     if (!doc || !selection) return;
     const removed = selection.end - selection.start;
     get().update(doc.id, (d) => deleteRange(d, selection.start, selection.end));
-    get().select(null);
+    rawSet({selection:null});
     get().say(`Deleted ${removed} bases.`);
   },
 
-  copyItem: (sourceId, name, folder) => {
-    const source = get().items().find(item=>item.id===sourceId);
+  copyItem: (sourceId, name, folder, version) => {
+    const source = version ?? get().items().find(item=>item.id===sourceId);
     if (!source) return;
     const destination = folder === undefined ? get().folderOf[source.id] : folder;
     const names = new Set(get().items().filter(i=>get().folderOf[i.id]===(destination??undefined)).map(i=>i.name));
@@ -740,7 +805,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     const selection = get().selection;
     if (!doc || !selection) return;
     get().update(doc.id, (d) => setOrigin(d, selection.start));
-    get().select(null);
+    rawSet({selection:null});
     get().say(`Origin moved to base ${selection.start + 1}.`);
   },
 

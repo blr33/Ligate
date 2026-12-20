@@ -1,8 +1,13 @@
+import {droppedFiles} from './ui/FileDrop';
+import {Launcher,type Group} from './ui/Launcher';
+import {BulkImport} from './ui/BulkImport';
+import {PrimerCard} from './ui/PrimerCard';
+import {Versions,manualSave} from './ui/Versions';
 import { ProjectLocation } from './ui/ProjectLocation';
 import { readRecord } from './ui/projectFiles';
 import { ActionMenu, type Action } from './ui/ActionMenu';
 import { AttachDialog } from './ui/PrimerReview';
-import Visibility, { defaultTracks, type Tracks, type Track } from './ui/Visibility';
+import Visibility, { type Tracks } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
 import Modal, { DialogNavigation, buttonClass, inputClass, primaryButtonClass } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -71,31 +76,31 @@ export default function App() {
   const item = store.activeItem();
   const protein = store.activeProtein();
   const note = store.activeNote();
-  const [hidden,setHidden] = useState<Set<string>>(new Set());
+  const {hidden,tracks,linearSplit,toggleTrack,sidebarOpen,searchOpen}=store;
   const displayed = useMemo(()=>doc && hidden.size ? {...doc,features:doc.features.filter(f=>!hidden.has(doc.id+'/'+f.id))} : item,[doc,item,hidden]);
-  const [tracks, setTracks] = useState(defaultTracks);
   const viewTracks = useMemo(()=>({...tracks,hiddenTranslations:hidden}),[tracks,hidden]);
-  const [linearSplit, setLinearSplit] = useState(false);
-  const toggleTrack = (key: Track) => setTracks(prev => ({ ...prev, [key]: !prev[key] }));
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [popup,setPopup]=useState<{x:number;y:number;label:string;actions:Action[];trigger?:HTMLElement}|null>(null);
+  const [launcher,setLauncher]=useState<HTMLElement|null>(null);
+  const [bulk,setBulk]=useState<File[]|null>(null);
+  const [overZip,setOverZip]=useState(false);
+  const [historyItem,setHistoryItem]=useState<Item|null>(null);
+  const [translationStrand,setTranslationStrand]=useState<Strand|null>(null);
   const [copySource,setCopySource]=useState<Item|null>(null);
   const [draft,setDraft]=useState<{kind:NewItemKind;text:string}|null>(null);
   const [filter, setFilter] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 960);
   useEffect(() => {
     const narrow = matchMedia('(max-width: 959px)');
     const collapse = () => {
       if (narrow.matches) {
-        setSidebarOpen(false);
-        useStore.getState().setPanel(null);
+        useStore.setState({sidebarOpen:false});
+        useStore.setState({panel:null});
       }
     };
     collapse();
     narrow.addEventListener('change',collapse);
     return () => narrow.removeEventListener('change',collapse);
   },[]);
-  const [searchOpen, setSearchOpen] = useState(false);
   /** Which way the primer being created points. */
   const [primerStrand, setPrimerStrand] = useState<Strand>(1);
   /** A change to the bases waiting to be confirmed, as Benchling asks. */
@@ -147,10 +152,10 @@ export default function App() {
   useEffect(() => {
     const store = useStore.getState();
     if (store.items().length === 0) {
-      const folder = store.createFolder('Example project', null);
+      const folder = {id:newId('folder'),name:'Example project',parentId:null};
       const demo = demoPlasmid();
-      store.openDocument(demo);
-      store.moveItem(demo.id, folder.id);
+      store.loadProject({documents:[demo],folders:[folder],folderOf:{[demo.id]:folder.id},
+        notes:[],proteins:[],oligos:[],alignments:[]});
     }
   }, []);
 
@@ -234,7 +239,7 @@ export default function App() {
           replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
           deleteSelection: () => askBeforeDeleting('backward'),
           copyAs: (form) => copy(selectedText === '' ? '' : asForm(selectedText, form), SEQUENCE_FORM_LABELS[form].toLowerCase()),
-          saveNote: note ? () => saveNote(note) : undefined,
+          saveNote: note ? () => saveNote(note) : item?manualSave:undefined,
           newNotebookEntry: () => store.createNote('Untitled entry'),
           translateToProtein: () => setDialog('translate'),
           openFile: () => fileInput.current?.click(),
@@ -284,7 +289,14 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       // The sequence editor's hidden text box keeps the menu shortcuts; it
       // handles copy, cut, paste and select-all itself.
-      if (e.defaultPrevented || target?.isContentEditable) return;
+      if (e.defaultPrevented) return;
+      if (target?.isContentEditable) {
+        if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&target.closest('.note-text')){
+          e.preventDefault();
+          if(e.shiftKey) store.redo(); else store.undo();
+        }
+        return;
+      }
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.dataset['seqEditor']) return;
       for (const menu of menus) {
         for (const item of menu.items) {
@@ -306,6 +318,38 @@ export default function App() {
     return [...VIEWS_BY_KIND.dna];
   }, [protein, note]);
 
+  function launch(e:React.MouseEvent<HTMLButtonElement>){
+    setLauncher(launcher===e.currentTarget?null:e.currentTarget);
+  }
+  function creationGroups():Group[]{
+    const make=(kind:NewItemKind,text='')=>()=>{setDraft({kind,text});setDialog('new');};
+    const command=(name:string,run:()=>void)=>({name,run});
+    const dialog=(name:string,kind:DialogKind)=>command(name,()=>setDialog(kind));
+    const from=(strand:Strand)=>()=>{setTranslationStrand(strand);setDialog('translate');};
+    const groups:Group[]=[
+      {name:'Project',icon:'M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M11 11h2v3h-2z',items:[
+        command('New project folder',()=>{const name=window.prompt('Project name')?.trim();if(name){store.createFolder(name,null);store.setDisplay({sidebarOpen:true});}}),
+        command('Import from Benchling…',()=>setBulk([]))]},
+      {name:'Notebook entry',icon:'M6 3h9l4 4v14H6z M14 3v6h5 M9 13h7 M9 17h5',run:make('notebook'),items:[
+        command('New notebook entry',make('notebook')),command('Open entry file…',()=>fileInput.current?.click())]},
+      {name:'Protocol',icon:'M4 4h16v16H4z M7 8h1m3 0h6M7 12h1m3 0h6M7 16h1m3 0h6',items:[
+        command('Protocol entry',make('notebook','Purpose\n\nMaterials\n\nProcedure\n\nNotes'))]},
+      {name:'DNA / RNA sequence',icon:'M6 2c0 10 12 10 12 20 M18 2c0 10-12 10-12 20 M7 5h10M9 9h6M9 15h6M7 19h10',items:[
+        command('New plasmid',make('plasmid')),command('New linear DNA',make('linear')),command('New RNA',make('rna')),
+        command('New part',make('part')),dialog('New DNA / RNA alignment','compare'),
+        ...(doc?[dialog('Align sequencing reads','sanger')]:[]),command('Import sequence files…',()=>fileInput.current?.click())]},
+      {name:'Protein / AA sequence',icon:'M3 17l6-9 6 8 6-9 M3 17h1 M9 8h1 M15 16h1 M21 7h1',run:make('protein'),items:[
+        command('New AA sequence',make('protein')),...(doc?[command('Forward translation',from(1)),command('Reverse translation',from(-1))]:[]),
+        command('Import protein file…',()=>fileInput.current?.click())]},
+      {name:'Oligo',icon:'M3 7h18M5 7v10 M9 7v7M13 7v10M17 7v7M21 7v10',items:[
+        command('New oligo',make('oligo')),dialog('Import primer sheet','oligos'),...(doc?[dialog('Attach from sheet','attach')]:[])]},
+    ];
+    if(doc)groups.push({name:'Assembly',icon:'M12 3a9 9 0 1 1-9 9 M3 7l4-4 M4 3h3v3',items:[
+      dialog('Gibson','gibson'),dialog('Golden Gate','goldenGate'),dialog('Restriction','clone'),dialog('PCR','design')]},
+      {name:'CRISPR',icon:'M3 12h18M12 3v18 M12 5a7 7 0 1 0 .01 0',items:[dialog('CRISPR','crispr')]});
+    return groups;
+  }
+
   function createMenu(trigger:HTMLElement) {
     if (popup?.trigger===trigger) {setPopup(null);return;}
     const rect=trigger.getBoundingClientRect();
@@ -313,7 +357,7 @@ export default function App() {
     const begin=(kind:NewItemKind,text='')=>{setDraft({kind,text});setDialog('new');};
     setPopup({label:'Create',trigger,x:rect.right-176,y:rect.bottom+4,actions:[
       {label:'Annotation',disabled,run:()=>setDialog('feature')},
-      {label:'Primer',children:[
+      {label:'Primer',hint:disabled?'Select bases first.':undefined,children:[
         {label:'Forward',disabled,run:()=>createPrimer(1)},
         {label:'Reverse',disabled,run:()=>createPrimer(-1)},
         {label:'Attach from sheet…',run:()=>setDialog('attach')},
@@ -323,7 +367,8 @@ export default function App() {
         {label:'Reverse',disabled,run:()=>coding(-1)},
       ]},
       {label:'New AA sequence',children:[
-        {label:'From translation…',run:()=>setDialog('translate')},
+        {label:'Forward',run:()=>{setTranslationStrand(1);setDialog('translate');}},
+        {label:'Reverse',run:()=>{setTranslationStrand(-1);setDialog('translate');}},
         {label:'Blank protein',run:()=>begin('protein')},
       ]},
       {label:'New DNA',run:()=>begin('linear',selectedText)},
@@ -346,6 +391,8 @@ export default function App() {
 
   return (
     <div
+      onPointerDownCapture={store.beginGesture}
+      onKeyDownCapture={store.beginGesture}
       className="flex h-full flex-col bg-white text-navy dark:bg-[#0f1628] dark:text-slate-100"
       onContextMenu={e=>{
         const elem=e.target as Element;
@@ -358,6 +405,7 @@ export default function App() {
         if(source)setPopup({x,y,label:source.name,actions:[
           {label:'Duplicate',run:()=>store.copyItem(source.id)},
           {label:'Copy to…',run:()=>setCopySource(source)},
+          {label:'Version history',run:()=>setHistoryItem(source)},
         ]});
         else if(primer)setPopup({x,y,label:'Primer',actions:[
           {label:'Detach primer',run:()=>store.removePrimer(primer)},
@@ -404,26 +452,45 @@ export default function App() {
       <header className="flex items-center gap-2 bg-navy py-1 text-white">
         <span className="pl-3 text-[13px] font-semibold tracking-tight">Ligate</span>
         <MenuBar menus={menus} />
+        <div className="flex shrink-0 gap-0.5 border-l border-white/20 pl-2">
+          {(['Undo','Redo'] as const).map(label=>{
+            const undo=label==='Undo';
+            return <button key={label} aria-label={label} title={undo?'Undo (Ctrl/⌘ Z)':'Redo (Ctrl/⌘ Shift Z)'}
+              className="rounded p-1.5 enabled:hover:bg-white/15 disabled:opacity-30"
+              disabled={undo?!store.canUndo():!store.canRedo()}
+              onMouseDown={e=>e.preventDefault()} onClick={undo?store.undo:store.redo}>
+              <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={undo?'':'-scale-x-100'}>
+                <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 5 5v3"/>
+              </svg>
+            </button>;
+          })}
+        </div>
         <ProjectLocation/>
       </header>
 
       <TabStrip />
+      {launcher && <Launcher anchor={launcher} groups={creationGroups()} close={()=>setLauncher(null)}/>}
+      {bulk && <BulkImport initial={bulk} close={()=>setBulk(null)}/>}
       {popup && <ActionMenu {...popup} close={()=>setPopup(null)}/>}
+      {historyItem && <Modal title={'Version history · '+historyItem.name} onClose={()=>setHistoryItem(null)}>
+        <Versions id={historyItem.id} close={()=>setHistoryItem(null)}/>
+      </Modal>}
       {copySource && <CopyDialog doc={copySource} close={()=>setCopySource(null)}/>}
 
       <div className="flex min-h-0 flex-1">
         <Rail
-          onNew={() => setDialog('new')}
-          onSearch={() => setSearchOpen((open) => !open)}
+          onNew={launch}
+          onSearch={() => store.setDisplay({searchOpen:!searchOpen})}
           searchOpen={searchOpen}
-          onProjects={() => setSidebarOpen((open) => !open)}
+          onProjects={() => store.setDisplay({sidebarOpen:!sidebarOpen})}
           projectsOpen={sidebarOpen}
         />
 
         {searchOpen && (
           <SearchPanel
             items={store.items()}
-            onClose={() => setSearchOpen(false)}
+            onClose={() => store.setDisplay({searchOpen:false})}
             onOpen={(itemId, selection) => {
               store.setActive(itemId);
               if (selection) {
@@ -454,9 +521,17 @@ export default function App() {
             </div>
             <button
               className="mx-2 my-2 rounded bg-navy px-2 py-1.5 text-[12px] text-white dark:bg-teal dark:text-navy"
-              onClick={() => setDialog('new')}
+              onClick={launch}
             >
               Create new
+            </button>
+            <button className={'mx-2 mb-2 flex items-center justify-center gap-2 rounded-md border border-dashed py-3 text-xs '+(overZip?'border-teal bg-teal/10':'border-slate-400/70 bg-slate-400/10 hover:border-teal')}
+              onClick={()=>setBulk([])} aria-label="Import ZIP or folder"
+              onDragOver={e=>{e.preventDefault();e.stopPropagation();setOverZip(true);}}
+              onDragLeave={()=>setOverZip(false)}
+              onDrop={e=>{e.stopPropagation();e.preventDefault();setOverZip(false);void droppedFiles(e.dataTransfer).then(files=>setBulk(files)).catch(()=>store.say('Could not read this folder. Try the folder picker.'));}}>
+              <span className="pointer-events-none text-lg" aria-hidden>＋</span>
+              <span className="pointer-events-none text-left">Import ZIP or folder<span className="block text-[11px] opacity-60">Drop files or browse</span></span>
             </button>
             <FileTree
               items={visibleItems}
@@ -491,7 +566,7 @@ export default function App() {
               </button>
             ))}
             {doc && <Visibility view={store.view} tracks={tracks} toggle={toggleTrack}
-              linear={linearSplit} setLinear={setLinearSplit} cuts={store.showEnzymes}
+              linear={linearSplit} setLinear={linearSplit=>store.setDisplay({linearSplit})} cuts={store.showEnzymes}
               toggleCuts={store.toggleShowEnzymes} frames={store.showFrames} toggleFrames={store.toggleShowFrames}/>}
             {doc && <>
               <button className="rounded bg-navy px-3 py-1 text-xs text-white dark:bg-teal dark:text-navy" aria-haspopup="menu"
@@ -540,11 +615,7 @@ export default function App() {
                 onDesignPrimers={() => setDialog('wizard')}
                 download={download}
                 hidden={hidden}
-                toggleHidden={id=>setHidden(prev=>{
-                  const next=new Set(prev);
-                  if(!next.delete(id)) next.add(id);
-                  return next;
-                })}
+                toggleHidden={store.toggleHidden}
                 onAttach={()=>setDialog('attach')}
                 onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
               />
@@ -618,9 +689,10 @@ export default function App() {
           selection={store.selection}
           strand={primerStrand}
           onClose={() => setDialog(null)}
-          onAdd={(name, sequence, keep, overhang) => {
-            if (keep) store.attachPrimers([{id:newId('oligo'), name, sequence,overhang}]);
-            else store.addPrimer({name,sequence,overhang});
+          onAdd={(name, sequence, keep, overhang, site) => {
+            const createdAt=new Date().toISOString();
+            if (keep) store.attachPrimers([{id:newId('oligo'), name, sequence,overhang,site,createdAt}]);
+            else store.addPrimer({name,sequence,overhang,site,createdAt});
             store.say('Added '+(keep ? store.oligos.find(p=>p.sequence===sequence)?.name ?? name : name)+' to '+doc.name+'.');
           }}
         />
@@ -744,9 +816,10 @@ export default function App() {
       {dialog === 'translate' && doc && (
         <TranslateDialog
           doc={doc}
-          selection={store.selection}
-          onClose={() => setDialog(null)}
+          selection={translationStrand?{start:store.selection?.start??0,end:store.selection?.end??doc.seq.length,strand:translationStrand}:store.selection}
+          onClose={() => {setTranslationStrand(null);setDialog(null);}}
           onCreate={(protein) => {
+            setTranslationStrand(null);
             const made = store.createProtein({
               ...protein,
               history: [{
@@ -878,17 +951,26 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
   if (isProtein(item)) return <ProteinBody protein={item} />;
 
   const doc = item as DnaSequence;
+  const showPrimer=(id:string) => {
+            if (store.panel !== 'primers') store.setPanel('primers');
+            requestAnimationFrame(() => {
+              const button = document.getElementById(`primer-row-${id}`);
+              button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              button?.focus({ preventScroll: true });
+            });
+          };
   const mapProps = { doc, cutSites, onlyUniqueCutters: store.onlyUniqueCutters,
     selection: store.selection, onSelect: store.select, tracks };
   switch (store.view) {
     case 'linear':
-      return <LinearMap {...mapProps}/>;
+      return <><PrimerCard doc={doc} open={showPrimer}/><LinearMap {...mapProps}/></>;
     case 'map':
       return <PlasmidMap {...mapProps}/>;
     case 'sequence':
     case 'split':
       return (
         <div className={store.view === 'split' ? 'split-view' : 'h-full'}>
+          <PrimerCard doc={doc} open={showPrimer}/>
           {store.view === 'split' && (linearSplit ? <LinearMap {...mapProps}/> : <PlasmidMap {...mapProps}/>)}
         <SequenceView
           doc={doc}
@@ -899,14 +981,7 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
           toggleIndices={toggleIndices}
           openTranslation={openTranslation}
           onDetachPrimer={store.removePrimer}
-          onShowPrimer={id => {
-            if (store.panel !== 'primers') store.setPanel('primers');
-            requestAnimationFrame(() => {
-              const button = document.getElementById(`primer-row-${id}`);
-              button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-              button?.focus({ preventScroll: true });
-            });
-          }}
+          onShowPrimer={showPrimer}
           showFrames={store.showFrames}
           cursor={store.cursor}
           onPlaceCursor={store.placeCursor}
@@ -991,7 +1066,7 @@ const BUILD_LABEL = import.meta.env['VITE_LIGATE_BUILD'] ? `Build ${import.meta.
 
 /** The narrow rail: projects, search, and making something new. */
 function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
-  onNew: () => void;
+  onNew: (event:React.MouseEvent<HTMLButtonElement>) => void;
   onSearch: () => void;
   searchOpen: boolean;
   onProjects: () => void;
@@ -1114,7 +1189,7 @@ function SidePanel({
   return (
     <aside className="flex shrink-0">
       {open && (
-        <div className="flex w-[420px] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-12 max-[1100px]:z-30 max-[1100px]:max-w-[calc(100%-48px)] bg-white dark:bg-navy-700 min-w-0 flex-col border-l border-current/10 text-[12px]" aria-label={`${PANEL_LABELS[open]} panel`}>
+        <div className={(open==='alignments'?'w-[min(620px,52vw)] ':'w-[420px] ')+"flex max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-12 max-[1100px]:z-30 max-[1100px]:max-w-[calc(100%-48px)] bg-white dark:bg-navy-700 min-w-0 flex-col border-l border-current/10 text-[12px]"} aria-label={`${PANEL_LABELS[open]} panel`}>
           <header className="flex items-center gap-2 border-b border-current/10 px-3 py-2">
             <h2 className="text-[11px] font-medium uppercase tracking-[0.09em] opacity-70">{PANEL_LABELS[open]}</h2>
             <div className="ml-auto flex items-center gap-1.5">
@@ -1138,8 +1213,8 @@ function SidePanel({
                 <DropButton
                   label="+ Create alignment"
                   items={[
-                    { label: 'Align sequencing reads to this sequence…', run: onAlignReads },
-                    { label: 'Compare sequences…', run: onCompareSequences },
+                    { label: 'Align sequencing reads', detail:'Reference · '+doc.name, run: onAlignReads },
+                    { label: 'Compare sequences', detail:'Multiple sequences without a fixed reference', run: onCompareSequences },
                   ]}
                 />
               )}
@@ -1197,7 +1272,7 @@ function SidePanel({
               />
             )}
             {open === 'export' && <ExportPanel doc={doc} download={download}/>}
-            {open === 'history' && <HistoryList doc={doc} />}
+            {open === 'history' && <><Versions id={doc.id}/><HistoryList doc={doc} /></>}
           </div>
         </div>
       )}
@@ -1227,7 +1302,7 @@ const createButton = 'rounded bg-navy px-2.5 py-1 text-[12px] text-white disable
 /** A Create button that opens a short list of what can be made. */
 function DropButton({ label, items }: {
   label: string;
-  items: Array<{ label: string; run: () => void; disabled?: boolean; title?: string }>;
+  items: Array<{ label: string; detail?:string; run: () => void; disabled?: boolean; title?: string }>;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -1243,7 +1318,7 @@ function DropButton({ label, items }: {
         {`${label} \u25BE`}
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-40 mt-1 min-w-[240px] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]">
+        <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-[min(276px,72vw)] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]">
           {items.map((item) => (
             <button
               key={item.label}
@@ -1254,6 +1329,7 @@ function DropButton({ label, items }: {
               onClick={() => { setOpen(false); item.run(); }}
             >
               {item.label}
+              {item.detail && <span className="mt-0.5 block text-[11px] opacity-60">{item.detail}</span>}
             </button>
           ))}
         </div>

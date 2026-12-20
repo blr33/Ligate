@@ -1,17 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ViewTab } from '../state/store';
 
-const labels = {
-  annotations: 'Annotations', primers: 'Primers', complement: 'Complement',
-  axis: 'Base numbers', translations: 'Translations', indices: 'Amino acid positions',
-  mapAnnotations: 'Map annotations', mapPrimers: 'Map primers', mapLabels: 'Feature labels',
-};
-export type Track = keyof typeof labels;
-export type Tracks = Record<Track, boolean> & { hiddenTranslations?: ReadonlySet<string> };
-export const defaultTracks: Tracks = {
-  annotations: true, primers: true, complement: true, axis: true,
-  translations: true, indices: true, mapAnnotations: true, mapPrimers: true, mapLabels: true,
-};
+import {labels,type Track,type Tracks} from '../state/tracks';
+export type {Tracks,Track} from '../state/tracks';
 
 interface Props {
   view: ViewTab;
@@ -59,10 +50,10 @@ export default function Visibility({ view, tracks, toggle, linear, setLinear, cu
     <button ref={trigger} className="rounded border border-current/15 px-2 py-1 hover:bg-current/5"
       aria-expanded={open} aria-label="Visibility options" onClick={() => setOpen(!open)}>Visibility ▾</button>
     {open && <div role="group" aria-label="Visible tracks" className="absolute right-0 top-full z-50 mt-1 max-h-[65vh] w-56 overflow-auto rounded-lg border border-current/15 bg-white p-2 shadow-lg dark:bg-navy-700">
-      {option('Cut sites', cuts, toggleCuts)}
+      {option('Cut sites', cuts, toggleCuts)}{track('axis')}
       {(view === 'sequence' || view === 'split') && <fieldset className="mt-2">
         <legend className="px-2 py-1 font-semibold opacity-60">Sequence</legend>
-        {track('annotations')}{track('primers')}{track('complement')}{track('axis')}
+        {track('annotations')}{track('primers')}{track('complement')}
         {track('translations', frames)}{track('indices', frames || !tracks.translations)}
         {option('Six reading frames', frames, toggleFrames)}
       </fieldset>}

@@ -66,6 +66,11 @@ export function setOrigin(s: DnaSequence, position: number): DnaSequence {
   return {
     ...s,
     seq: s.seq.slice(p) + s.seq.slice(0, p),
+    primers:s.primers.map(primer=>{
+      if(!primer.site)return primer;
+      const edge=shift(primer.site.edge);
+      return {...primer,site:{...primer.site,edge:edge===0&&primer.site.strand===1?n:edge}};
+    }),
     features: s.features.map((f) => {
       const start = shift(f.start);
       const length = f.end - f.start;
@@ -79,6 +84,7 @@ export function reverseComplementRecord(s: DnaSequence): DnaSequence {
   return {
     ...s,
     seq: reverseComplement(s.seq),
+    primers:s.primers.map(p=>p.site?{...p,site:{edge:n-p.site.edge,strand:p.site.strand===1?-1:1}}:p),
     features: s.features.map((f) => ({
       ...f,
       start: n - f.end,

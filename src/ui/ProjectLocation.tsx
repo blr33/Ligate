@@ -1,3 +1,4 @@
+import {archiveChanged,archiveLocal,rememberLocal} from './Versions';
 import {useEffect,useRef,useState} from 'react';
 import {trackedOf,useStore,type Tracked} from '../state/store';
 import {chooseDisk,Project,readRecord} from './projectFiles';
@@ -13,6 +14,7 @@ export function restoreLocal(){
     if(!items.length || ![folders,oligos,alignments].every(Array.isArray)||!folderOf)return;
     for(const item of items)readRecord(JSON.stringify(item));
     const store=useStore.getState();
+    rememberLocal(data);
     store.loadProject({documents,proteins,notes,folders,folderOf,oligos,alignments});
     if(activeId && items.some(i=>i.id===activeId))store.setActive(activeId);
     store.say('Restored local work.');
@@ -34,7 +36,7 @@ export function ProjectLocation(){
   const revision=useRef(0);
   const save=useRef<()=>Promise<void>>(async()=>{});
   useEffect(()=>{
-    function flush(){
+    function flush(manual:string|null=null){
       window.clearTimeout(timer.current);
       const generation=revision.current;
       const data=trackedOf(useStore.getState());
@@ -43,7 +45,12 @@ export function ProjectLocation(){
         if(!project)localStorage.setItem(recoveryKey,JSON.stringify({data,activeId:useStore.getState().activeId}));
       }catch(e){setError('Local recovery unavailable. '+describe(e));return Promise.resolve();}
       queue.current=queue.current.then(async()=>{
-        if(project)await project.save(data);
+        if(project)await project.save(data,manual);
+        else {
+          try{await archiveLocal(data,manual);}
+          catch(e){if(generation===revision.current){dirty.current=false;setStatus('Saved locally');setError('Local recovery saved. Version history unavailable. '+describe(e));}return;}
+        }
+        archiveChanged(project);
         if(generation===revision.current){
           dirty.current=false;
           setError('');
@@ -53,6 +60,12 @@ export function ProjectLocation(){
       return queue.current;
     }
     save.current=flush;
+    function manual(){
+      dirty.current=true;revision.current++;
+      setStatus('Saving…');
+      void flush(useStore.getState().activeId);
+    }
+    window.addEventListener('ligate-save',manual);
     const unsubscribe=useStore.subscribe((state,prev)=>{
       if(suspended.current)return;
       const current=trackedOf(state);
@@ -79,7 +92,7 @@ export function ProjectLocation(){
     function hide(){if(document.hidden && dirty.current)void flush();}
     window.addEventListener('beforeunload',leave);
     document.addEventListener('visibilitychange',hide);
-    return ()=>{unsubscribe();window.clearTimeout(timer.current);window.removeEventListener('beforeunload',leave);document.removeEventListener('visibilitychange',hide);};
+    return ()=>{window.removeEventListener('ligate-save',manual);unsubscribe();window.clearTimeout(timer.current);window.removeEventListener('beforeunload',leave);document.removeEventListener('visibilitychange',hide);};
   },[]);
 
   async function choose(){
@@ -95,7 +108,7 @@ export function ProjectLocation(){
       window.clearTimeout(timer.current);
       suspended.current=true;
       if(contents)useStore.getState().loadProject(contents);
-      disk.current=next;
+      disk.current=next;archiveChanged(next);
       setLabel(target.name);
       setStatus('Saving…');
       dirty.current=true;

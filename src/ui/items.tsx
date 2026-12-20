@@ -180,7 +180,7 @@ export function TranslateDialog({ doc, selection, onClose, onCreate }: {
       }
     >
       <label className="mb-3 block">
-        <span className="mb-1 block opacity-65">Translate</span>
+        <span className="mb-1 block opacity-65">Translate · {region.strand===1?'Forward':'Reverse'} strand</span>
         <select className={inputClass} value={source} onChange={(e) => setSource(e.target.value)}>
           {selection && (
             <option value="selection">
@@ -398,6 +398,7 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
     setBlocks(blocks=>[...blocks,block]);
     requestAnimationFrame(()=>{
       const last=area.current?.querySelector<HTMLElement>('[data-block]:last-child');
+      if (last?.contains(document.activeElement)) return;
       last?.scrollIntoView({block:'nearest'});
       last?.querySelector<HTMLElement>('.note-text, input:not([type=checkbox])')?.focus();
     });
@@ -470,6 +471,14 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
               className="min-w-0 flex-1 bg-transparent text-[26px] font-semibold tracking-tight outline-none"
               value={entry.name} placeholder="Untitled entry" onChange={e=>onChange(n=>({...n,name:e.target.value}))}/>
           </div>
+          {entry.attachment&&<button className="mx-7 mb-4 text-sm text-teal hover:underline" onClick={()=>{
+            const file=entry.attachment!;
+            const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+            const a=document.createElement('a');
+            a.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+            a.download=file.name.split(/[\\/]/).at(-1)||'Attachment';
+            a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+          }}>Download original · {entry.attachment.name}</button>}
           {linked.length>0 && <div className="mx-7 mb-3 flex flex-wrap gap-2 text-xs">
         {linked.map((item) => (
           <span key={item.id} className="flex items-center gap-1 rounded-full border border-current/15 py-0.5 pr-1 pl-2">

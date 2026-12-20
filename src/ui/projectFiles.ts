@@ -51,7 +51,14 @@ function layout(data:Tracked){
   return {dirs,records};
 }
 
+export interface Version {id:string;name:string;at:string;mode:string;token:string}
+const versionPath=(token:string)=>{
+  if(!/^[0-9a-f-]{36}$/.test(token))throw Error('Invalid version');
+  return 'Ligate versions/'+token+'.ligate';
+};
 export class Project {
+  versions:Version[]=[];
+  readVersion(v:Version){return this.disk.read(versionPath(v.token));}
   private files=new Map<string,string>();
   private dirs=new Set<string>();
   private ids=new Map<string,string>();
@@ -62,6 +69,7 @@ export class Project {
     if(raw===null)return null;
     const m=JSON.parse(raw);
     if(m.version!==1||![m.records,m.folders,m.oligos,m.alignments].every(Array.isArray)||!m.folderOf)throw Error('Invalid project');
+    if(Array.isArray(m.versions))this.versions=m.versions.filter((v:Version)=>v&&[v.id,v.name,v.at,v.mode,v.token].every(x=>typeof x==='string'));
     const data:Tracked={documents:[],proteins:[],notes:[],folders:m.folders,folderOf:m.folderOf,oligos:m.oligos,alignments:m.alignments};
     for(const {id,path} of m.records){
       if(typeof path!=='string'||!path.endsWith('.ligate')&&!path.endsWith('.ligatenote')||
@@ -81,9 +89,23 @@ export class Project {
     this.index=raw;
     return data;
   }
-  async save(data:Tracked){
+  async save(data:Tracked,manual:string|null=null){
     const {dirs,records}=layout(data);
-    const index=JSON.stringify({version:1,folders:data.folders,folderOf:data.folderOf,oligos:data.oligos,
+    if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
+    const versions=[...this.versions];
+    const at=new Date().toISOString();
+    const archived=new Set(versions.map(v=>v.id));
+    const pending=records.filter(r=>{
+      const path=this.ids.get(r.id);
+      return r.id===manual||!path||this.files.get(path)!==JSON.stringify(r.item)||!archived.has(r.id);
+    });
+    if(pending.length)await this.disk.mkdir('Ligate versions');
+    for(const {id,item} of pending){
+      const token=crypto.randomUUID();
+      await this.disk.write(versionPath(token),JSON.stringify(item),null);
+      versions.push({id,name:item.name,mode:manual===id?'Save':'Autosave',at,token});
+    }
+    const index=JSON.stringify({version:1,versions,folders:data.folders,folderOf:data.folderOf,oligos:data.oligos,
       alignments:data.alignments,records:records.map(({id,path})=>({id,path}))});
     if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
     const contents=new Map(records.map(r=>[r.path,JSON.stringify(r.item)]));
@@ -95,7 +117,7 @@ export class Project {
       this.files.set(path,text);
     }
     if(index!==this.index)await this.disk.write(manifest,index,this.index);
-    this.index=index;
+    this.index=index;this.versions=versions;
     // A move is complete only after both the new copy and index are durable.
     for(const {id,path} of records){
       const previous=this.ids.get(id);

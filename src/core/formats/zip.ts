@@ -30,6 +30,7 @@ export async function readZip(bytes: Uint8Array): Promise<{ entries: ZipEntry[];
   if (eocd < 0) throw new Error('This zip archive is damaged: its table of contents is missing.');
 
   const count = view.getUint16(eocd + 10, true);
+  if(count>MAX_ENTRIES)problems.push('Only the first '+MAX_ENTRIES+' ZIP entries were read. Split the archive into smaller batches.');
   let pos = view.getUint32(eocd + 16, true);
   const entries: ZipEntry[] = [];
   let total = 0;

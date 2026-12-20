@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export type Action = { label: string; disabled?: boolean } & (
+export type Action = { label: string; hint?:string; disabled?: boolean } & (
   { run: () => void; children?: never } | { children: Action[]; run?: never }
 );
 
@@ -47,6 +47,7 @@ export function ActionMenu({ label, x, y, actions, close, trigger }: {
       {action.children && sub===action.label &&
         <div role="menu" aria-label={action.label} className={style+' absolute z-10 min-w-44 '+(pos.left>=185?'right-full':'left-full')}
           style={{top:Math.min(-4,innerHeight-pos.top-i*35-action.children.length*36-20)}}>
+          {action.hint && <p className="px-3 py-1 text-xs opacity-75">{action.hint}</p>}
           {entries(action.children,true)}
         </div>}
     </div>);

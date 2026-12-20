@@ -1,5 +1,9 @@
+import {FileDrop} from './FileDrop';
+import {importFile,OPENABLE_EXTENSIONS} from '../core/formats';
+import {readRecord} from './projectFiles';
+import {selectedSite} from './primerSites';
 import { DraftPreview } from './PrimerReview';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
 import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
@@ -99,7 +103,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
   selection: Selection;
   /** A reverse primer is the reverse complement of the selected bases. */
   strand?: Strand;
-  onAdd: (name: string, sequence: string, keep: boolean, overhang: number) => void;
+  onAdd: (name: string, sequence: string, keep: boolean, overhang: number, site?: {edge:number;strand:Strand}) => void;
   onClose: () => void;
 }) {
   const bases = subsequence(doc, selection.start, selection.end);
@@ -109,12 +113,24 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
   const [name, setName] = useState('');
   const [sequence, setSequence] = useState(region);
   const clean = normalizeSeq(sequence);
-  const [tail,setTail]=useState(0);
-  const overhang=Math.min(clean.length,tail);
+  const [tail,setTail]=useState<number|null>(null);
+  const autoTail=Math.max(0,clean.length-region.length);
+  const overhang=Math.min(clean.length,tail??autoTail);
+  const site={strand,edge:strand===1?selection.end:selection.start};
+  // Select All followed by a shorter paste is also used to search an entire file.
+  const search=region.length===doc.seq.length && clean.length<region.length && tail===null;
+  const preview=selectedSite(doc,{id:'draft',name,sequence:clean,overhang},site);
   const duplicate = doc.primers.some(p=>p.sequence===clean);
+  const error=!clean?'Enter a sequence.':
+    /[^ACGTRYSWKMBDHVN\s]/i.test(sequence)?'Use DNA letters only.':
+    overhang===clean.length?'The overhang covers the entire primer.':
+    overhang<autoTail?'The highlighted portion exceeds the selection. Increase the overhang or select more bases.':
+    duplicate?'Already attached to this sequence.':
+    !search && preview.mismatches===clean.length-overhang?'No bases match the selected site. Check the strand or selection.':
+    !name.trim()?'Enter a primer name.':'';
   function save() {
-    if (!name.trim() || !clean || duplicate) return;
-    onAdd(name.trim(),clean,keep,overhang);
+    if (error) return;
+    onAdd(name.trim(),clean,keep,overhang,search?undefined:site);
     onClose();
   }
 
@@ -127,7 +143,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
           <button className={buttonClass} onClick={onClose}>Cancel</button>
           <button
             className={primaryButtonClass}
-            disabled={!name.trim() || !clean || duplicate}
+            disabled={!!error} aria-describedby="primer-reason"
             onClick={save}
           >
             Add
@@ -150,18 +166,26 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
       <div className="mt-2 flex items-center gap-2">
         <select className={buttonClass} aria-label="Strand" value={strand} onChange={()=>{
           setStrand(strand===1 ? -1 : 1);
-          setSequence(reverseComplement(clean));
+          setSequence(clean.slice(0,overhang)+reverseComplement(clean.slice(overhang)));
         }}><option value="1">Forward</option><option value="-1">Reverse</option></select>
-        <button className={buttonClass} onClick={()=>setSequence(region)}>Reset to selection</button>
+        <button className={buttonClass} onClick={()=>{setSequence(region);setTail(null);}}>Reset to selection</button>
         <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/> Save to repository</label>
       </div>
-      {duplicate && <p role="status">Already attached to this sequence.</p>}
+
       <div className="mt-3 flex items-center gap-3 text-xs">
         <label className="shrink-0">Overhang <input type="number" min={0} max={clean.length} className="w-14 rounded border border-current/15 px-1 py-1"
           value={overhang} onChange={e=>setTail(Math.max(0,Math.min(clean.length,Math.floor(Number(e.target.value)))))}/></label>
-        <div className="seq-mono break-all">5′ <span className="opacity-45">{clean.slice(0,overhang).toLowerCase()}</span><span className="bg-sky-300/40">{clean.slice(overhang).toLowerCase()}</span> 3′</div>
+        <div className="seq-mono break-all text-sm">5′ {search?clean.toLowerCase():preview.marks.map((mark,i)=>
+          <span key={i} data-preview={mark} className={mark==='paired'?'bg-sky-300 text-black':mark==='tail'?'opacity-45':'text-red-700 dark:text-red-400'}>{clean[i]?.toLowerCase()}</span>)} 3′</div>
       </div>
-      <DraftPreview doc={doc} sequence={clean}/>
+      {search ? <><p className="mt-2 text-xs">Searching the entire sequence. Select a specific region to pin the annotation.</p><DraftPreview doc={doc} sequence={clean}/></> :
+        clean && overhang>=autoTail && overhang<clean.length && <details className="mt-3 text-xs">
+          <summary className="cursor-pointer">{strand===1?'Forward':'Reverse'} · {preview.start+1}–{preview.end} · 3′ at {strand===1?preview.end:preview.start+1}</summary>
+          <p className="mt-1 opacity-70">Blue letters match the selected site. Gray letters are the overhang. Add saves an annotation here.</p>
+        </details>}
+      {!search && overhang>=autoTail && preview.mismatches>0 && preview.mismatches<clean.length-overhang &&
+        <p role="status" className="mt-2 text-xs text-red-700 dark:text-red-400">{preview.mismatches} {preview.mismatches===1?'base differs':'bases differ'} from the selected site. You can still attach this primer.</p>}
+      <p id="primer-reason" role="status" className="mt-2 text-xs opacity-80">{error}</p>
     </Modal>
   );
 }
@@ -922,7 +946,7 @@ export function SangerDialog({ doc, onSelect, onSaveAlignment, onClose }: {
   const [problems, setProblems] = useState<string[]>([]);
   const [activeRead, setActiveRead] = useState<string | undefined>(undefined);
   const [activeColumn, setActiveColumn] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+
 
   const aligned = useMemo(
     () => reads.map((read) => ({ read, alignment: alignRead(doc, read) })),
@@ -984,20 +1008,8 @@ export function SangerDialog({ doc, onSelect, onSaveAlignment, onClose }: {
         </>
       }
     >
-      <p className="mb-3 opacity-65">
-        Add the Sanger files from your sequencing run. Each read is trimmed at both ends, placed on
-        {` ${doc.name}`} whichever strand it came from, and compared base by base.
-      </p>
-
-      <input
-        ref={input}
-        type="file"
-        multiple
-        accept=".ab1,.abi,.fa,.fasta,.seq,.txt"
-        className="hidden"
-        onChange={(e) => { void load([...(e.target.files ?? [])]); e.target.value = ''; }}
-      />
-      <button className={buttonClass} onClick={() => input.current?.click()}>Add read files…</button>
+      <p className="mb-3"><span className="mr-2 opacity-60">Align to</span><strong>{doc.name}</strong> · {formatBases(doc.seq.length)} bp</p>
+      <FileDrop load={load} compact={!!reads.length} accept=".ab1,.abi,.fa,.fasta,.seq,.txt" formats="AB1, ABI, FASTA, SEQ or TXT · One read per file"/>
 
       {problems.length > 0 && (
         <ul className="mt-3 text-amber">
@@ -1501,12 +1513,37 @@ export function CompareDialog({ documents, onSave, onClose }: {
   onClose: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>(() => documents.slice(0, 2).map((d) => d.id));
+  const [files,setFiles]=useState<DnaSequence[]>([]);
+  const [issues,setIssues]=useState<string[]>([]);
+  const [filter,setFilter]=useState('');
+  const available=[...files,...documents];
+  async function load(incoming:File[]){
+    const added:DnaSequence[]=[];
+    const errors:string[]=[];
+    for(const file of incoming){
+      try{
+        if(/\.ligate$/i.test(file.name)){
+          const record=readRecord(await file.text());
+          if(record.kind==='notebook'||record.kind==='protein')throw Error();
+          added.push({...record,id:newId('loaded')});
+        }else{
+          const result=await importFile(file.name,new Uint8Array(await file.arrayBuffer()));
+          if(!result.dna.length)throw Error();
+          added.push(...result.dna.map(d=>({...d,id:newId('loaded')})));
+          errors.push(...result.problems);
+        }
+      }catch{errors.push('Could not read a DNA or RNA sequence from '+file.name);}
+    }
+    setIssues(errors);
+    setFiles(previous=>[...previous,...added]);
+    setPicked(previous=>[...previous,...added.map(d=>d.id)]);
+  }
   const [name, setName] = useState('');
   const [runAt, setRunAt] = useState('');
   const [working, setWorking] = useState(false);
 
   const chosen = picked
-    .map((id) => documents.find((d) => d.id === id))
+    .map((id) => available.find((d) => d.id === id))
     .filter((d): d is DnaSequence => d !== undefined);
   const total = chosen.reduce((sum, d) => sum + d.seq.length, 0);
 
@@ -1535,15 +1572,14 @@ export function CompareDialog({ documents, onSave, onClose }: {
         </>
       }
     >
-      <p className="mb-3 opacity-65">
-        Tick two or more sequences to align to one another. Ligate builds a guide tree from the words
-        they share and then joins them, closest pair first, which is how Clustal and MAFFT work; this
-        is a plainer implementation than either and is not either of them. For laying sequencing reads
-        against a plasmid you already have, use Align Sequencing Reads… instead.
-      </p>
-
-      <ul className="mb-3">
-        {documents.map((d) => (
+      <FileDrop load={load} compact={!!files.length} accept={[...OPENABLE_EXTENSIONS,'.ligate'].join(',')} formats="FASTA, GenBank, SnapGene, Ligate and other sequence files"/>
+      {issues.map((issue,i)=><p role="alert" key={i}>{issue}</p>)}
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <strong>Sequences · {chosen.length} selected</strong>
+        <input className={inputClass+' max-w-52'} type="search" aria-label="Find sequences" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search project and files"/>
+      </div>
+      <ul className="mb-3 max-h-44 divide-y divide-current/10 overflow-auto">
+        {available.filter(d=>d.name.toLowerCase().includes(filter.toLowerCase())).map((d) => (
           <li key={d.id} className="py-0.5">
             <label className="flex items-center gap-2">
               <input
@@ -1553,6 +1589,7 @@ export function CompareDialog({ documents, onSave, onClose }: {
                   previous.includes(d.id) ? previous.filter((p) => p !== d.id) : [...previous, d.id])}
               />
               <span>{d.name}</span>
+              <span className="ml-auto opacity-60">{files.includes(d)?'File':'Project'}</span>
               <span className="opacity-65">{`${formatBases(d.seq.length)} bp`}</span>
             </label>
           </li>

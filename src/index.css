@@ -51,3 +51,7 @@ body {
 @container (max-width: 680px) {
   .split-view { grid-template-columns:minmax(0,1fr); grid-template-rows:40% minmax(0,1fr); }
 }
+
+@media (prefers-color-scheme: light) {
+  [data-selection-fill] { mix-blend-mode: multiply; }
+}

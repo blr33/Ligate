@@ -1,9 +1,10 @@
+import {useZoom} from './Zoom';
 import type { Tracks } from './Visibility';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cleanPastedBases, COPY_SPECIAL_LABELS, copySpecial, type CopySpecial } from '../core/edit';
 import type { CutSite } from '../core/enzymes';
 import { frameRow } from '../core/orf';
-import { findBindings } from '../core/primers';
+import {displaySites} from './primerSites';
 import { residueColor } from '../core/protein';
 import { complement, reverseComplement, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
@@ -36,14 +37,14 @@ interface Props {
 }
 
 /** Bases per line never drops below this, however narrow the window. */
-const MIN_PER_LINE = 30;
+const MIN_PER_LINE = 10;
 /** The left gutter holding base numbers, in characters. */
 const GUTTER = 8;
 const FRAMES = [0, 1, 2] as const;
 /** Letters that can be typed into a sequence: bases, IUPAC codes, and U read as T. */
 const TYPABLE = /^[acgtnryswkmbdhvu]$/i;
 /** The selection colour, drawn over every row of a line, as in Benchling. */
-const SELECTION_FILL = 'rgba(47, 111, 208, 0.22)';
+const SELECTION_FILL = 'rgba(255, 190, 51, 0.46)';
 
 interface MenuState {
   primerId?: string;
@@ -56,7 +57,7 @@ export default function SequenceView({
   doc, cutSites, selection, onSelect, tracks, toggleIndices, openTranslation, onShowPrimer, onDetachPrimer, showFrames = false,
   cursor = null, onPlaceCursor, onType, onDelete, onCreateAnnotation, onCreatePrimer, onMessage,
 }: Props) {
-  const { ref, perLine, charWidth } = useBasesPerLine();
+  const { ref, perLine, charWidth,zoom,controls } = useBasesPerLine();
   const input = useRef<HTMLTextAreaElement>(null);
   /** The fixed end of a selection being made, as a position between bases. */
   const anchor = useRef<number | null>(null);
@@ -380,7 +381,8 @@ export default function SequenceView({
     : doc.name;
 
   return (
-    <div className="relative h-full">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="px-2 pt-1">{controls}</div>
       <textarea
         ref={input}
         data-seq-editor="true"
@@ -412,7 +414,8 @@ export default function SequenceView({
       />
       <div
         ref={ref}
-        className="seq-mono h-full cursor-text overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
+        style={{zoom}}
+        className="seq-mono min-h-0 flex-1 cursor-text overflow-auto p-4 text-[12px] leading-[1.35] select-none"
         onMouseDown={onMouseDown}
         onContextMenu={onContextMenu}
         onWheel={() => setMenu(null)}
@@ -432,7 +435,7 @@ export default function SequenceView({
             : null;
           const caretHere = !selection && caret !== null && caret >= start && (caret < end || (last && caret === end));
           return (
-            <div key={start} data-line={start} className="relative mb-4">
+            <div key={start} data-line={start} className="relative isolate mb-4">
               <LineContent
                 doc={doc}
                 start={start}
@@ -448,12 +451,30 @@ export default function SequenceView({
               {highlight && (
                 <div
                   className="pointer-events-none absolute inset-y-0"
+                  data-selection-fill
                   style={{
                     left: `${(GUTTER + highlight.from - start) * charWidth}px`,
                     width: `${(highlight.to - highlight.from) * charWidth}px`,
                     background: SELECTION_FILL,
                   }}
-                />
+                >
+                  {selection && (['start','end'] as const).map(side => {
+                    const left = side === 'start';
+                    if ((left ? highlight.from : highlight.to) !== selection[side]) return null;
+                    return <span key={side} data-selection-edge={side}
+                      className={`absolute inset-y-0 w-[2px] bg-black dark:bg-white ${left?'left-0':'right-0'}`}>
+                      <span className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[7px] border-x-transparent border-t-black dark:border-t-white pointer-events-auto cursor-ew-resize"
+                        onMouseDown={e=>{
+                          if(e.button!==0)return;
+                          e.stopPropagation();
+                          e.preventDefault();
+                          focusInput();
+                          anchor.current=left?selection.end:selection.start;
+                          dragging.current=true;
+                        }}/>
+                    </span>;
+                  })}
+                </div>
               )}
               {caretHere && (
                 <div
@@ -593,18 +614,26 @@ const LineContent = memo(function LineContent({
         // way the gene is read, as Benchling draws a translation.
         <div
           key={row.featureId}
-          className={tracks.indices ? "relative mt-0.5 h-[26px]" : "relative mt-0.5 h-[14px]"}
+          className={tracks.indices ? "relative mt-0.5 h-[41px]" : "relative mt-0.5 h-[29px]"}
           style={{ marginLeft: `${GUTTER * charWidth}px` }}
           title={`Translation of ${row.name}`}
         >
           <button
-            className="absolute right-full top-0 h-full cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-[#08796b] hover:bg-teal/15 dark:text-teal"
+            className="absolute right-full top-0 h-[14px] cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-[#08796b] hover:bg-teal/15 dark:text-teal"
             style={{ width: GUTTER * charWidth - 3 }}
             title={`Select full translation of ${row.name} (${row.feature.start + 1}–${row.feature.end})`}
             aria-label={`Select full translation of ${row.name}`}
             onClick={e => onSelect(row.feature, e)}
             onContextMenu={e => onSelect(row.feature, e, row.feature)}
           >{row.name}</button>
+          <button data-translation-line={row.featureId}
+            aria-label={'Translation annotation '+row.name}
+            className="absolute bottom-0 h-[13px] cursor-pointer overflow-hidden rounded-sm border-y border-teal/50 bg-teal/15 text-center text-[10px] leading-[11px] whitespace-nowrap text-emerald-900 hover:bg-teal/30 dark:text-teal"
+            style={{left:Math.max(0,row.feature.start-start)*charWidth,
+              width:(Math.min(row.feature.end,start+width)-Math.max(row.feature.start,start))*charWidth}}
+            onClick={e=>onSelect(row.feature,e)} onContextMenu={e=>onSelect(row.feature,e,row.feature)}>
+            {row.strand===-1?'← ':''}{row.name} · translation{row.strand===1?' →':''}
+          </button>
           {row.residues.map((residue) => {
             const range = { start: residue.from, end: residue.from + 3, strand: row.strand };
             const span = (residue.end - residue.start) * charWidth;
@@ -644,6 +673,19 @@ const LineContent = memo(function LineContent({
         </div>
       ))}
       {tracks.annotations && <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
+      {tracks.axis && width>0 && <div data-base-ruler aria-hidden="true"
+        className="pointer-events-none relative mt-1 h-[19px] border-t border-current/60 text-[10px] tabular-nums"
+        style={{marginLeft:GUTTER*charWidth,width:width*charWidth}}>
+        {Array.from({length:Math.floor((start+width)/20)-Math.floor(start/20)},(_,i)=>{
+          const position=(Math.floor(start/20)+i+1)*20;
+          const x=(position-start-.5)*charWidth;
+          return <span key={position} data-base-position={position} className="absolute top-0" style={{left:x}}>
+            <span className="absolute -top-px h-[6px] border-l border-current/70"/>
+            <span className="absolute top-[6px] -translate-x-1/2 whitespace-nowrap opacity-80"
+              style={{left:Math.min(0,width*charWidth-x+22-formatBases(position).length*3.2)}}>{formatBases(position)}</span>
+          </span>;
+        })}
+      </div>}
     </>
   );
 });
@@ -791,6 +833,7 @@ function Shortcut({ keys }: { keys: string }) {
  */
 function useBasesPerLine() {
   const ref = useRef<HTMLDivElement>(null);
+  const {zoom,controls}=useZoom(ref,'sequenceZoom');
   const [perLine, setPerLine] = useState(60);
   const [charWidth, setCharWidth] = useState(7.2);
 
@@ -806,7 +849,7 @@ function useBasesPerLine() {
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:12px';
       probe.textContent = 'M'.repeat(100);
       node.appendChild(probe);
-      const measured = probe.getBoundingClientRect().width / 100;
+      const measured = probe.getBoundingClientRect().width / (100*zoom);
       node.removeChild(probe);
       if (!measured) return;
       setCharWidth(measured);
@@ -822,9 +865,9 @@ function useBasesPerLine() {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [zoom]);
 
-  return { ref, perLine, charWidth };
+  return { ref, perLine, charWidth,zoom,controls };
 }
 
 interface Band {
@@ -859,7 +902,7 @@ function usePrimerDraws(doc:DnaSequence):PrimerDraw[] {
     const n=doc.seq.length;
     const draws:PrimerDraw[]=[];
     if(!n)return draws;
-    for(const [i,b] of findBindings(doc,doc.primers).entries()){
+    for(const [i,b] of displaySites(doc).entries()){
       const primer=doc.primers.find(p=>p.id===b.primerId);
       if(!primer)continue;
       const reverse=b.strand===-1;
@@ -920,9 +963,9 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect, strand }: {
       const stroke=reverse?'#bd8068':'#b0a457';
       const fill=reverse?'#ffcfb5':'#f8ec9c';
       const pick=(e:React.MouseEvent)=>onSelect(d.selection,e);
-      return <g key={d.id} data-annotation data-primer-id={d.primerId} className="cursor-pointer"
+      return <g key={d.id} data-annotation data-primer-id={d.primerId} data-site-start={d.selection.start} data-site-end={d.selection.end} data-strand={strand} aria-label={d.title} className="cursor-pointer"
         onClick={pick} onContextMenu={pick}>
-        <title>{d.title}</title>
+        <desc>{d.title}</desc>
         <rect x={x} y={y-1} width={marks.length*charWidth} height={18} fill="transparent"/>
         {marks.map((mark,j)=>{
           if(mark!=='paired'||marks[j-1]==='paired')return null;
@@ -936,7 +979,7 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect, strand }: {
           : (x+marks.length*charWidth)+','+y+' '+(x+marks.length*charWidth-13)+','+(y-6)+' '+(x+marks.length*charWidth-13)+','+(y-3)+' '+(x+marks.length*charWidth-6)+','+y}
           stroke={stroke} fill={fill} fillOpacity=".25"/>}
         {marks.map((mark,j)=><text key={'b'+j} data-pairing={mark} x={x+(j+.5)*charWidth} y={y+12}
-          textAnchor="middle" fill="currentColor" className={mark==='mismatch'?'fill-orange-700 underline dark:fill-orange-300':''}
+          textAnchor="middle" fill="currentColor" className={mark==='mismatch'?'fill-red-700 dark:fill-red-400':''}
           opacity={mark==='tail'?.65:1}>{d.letters[a+j]}</text>)}
         {Array.from({length:extraLines},(_,j)=>{
           const text=extra.slice(j*width,(j+1)*width);

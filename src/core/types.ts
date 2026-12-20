@@ -18,6 +18,10 @@ export interface Feature {
 }
 
 export interface Primer {
+  /** Document-local annotation. Edge is a 0-based boundary at the 3′ end. */
+  site?: {edge:number;strand:Strand};
+  author?:string;
+  createdAt?:string;
   /** Number of leading letters to show outside the paired outline. */
   overhang?: number;
   id: string;
@@ -89,6 +93,7 @@ export type NoteBlock =
 
 /** A notebook entry: dated text and tables, with the items it refers to. */
 export interface NotebookEntry {
+  attachment?:{name:string;data:string};
   id: string;
   kind: 'notebook';
   name: string;

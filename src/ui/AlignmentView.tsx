@@ -12,7 +12,7 @@ interface Props {
 }
 
 /** Bases per line never drops below this, however narrow the window. */
-const MIN_PER_LINE = 30;
+const MIN_PER_LINE = 10;
 
 /** Width of the gutter holding the row names, in characters. */
 function gutterFor(rows: Array<{ name: string }>): number {
@@ -29,31 +29,35 @@ export default function AlignmentView({ alignments, activeId, onSelect, onRemove
 
   if (alignments.length === 0) {
     return (
-      <div className="p-6 text-sm opacity-60">
-        No alignments yet. Tools &rsaquo; Align Sequencing Reads… lays a run of reads against this
-        sequence, and Tools &rsaquo; Compare Sequences… aligns several sequences to each other.
+      <div className="px-5 py-10 text-center">
+        <svg viewBox="0 0 52 34" width="52" className="mx-auto mb-3" stroke="currentColor" strokeWidth="4" strokeLinecap="round" aria-hidden>
+          <path d="M3 4H49 M7 13H32 M19 22H46 M12 31H35" opacity=".25"/>
+          <path d="M12 13H18 M29 22H37 M21 31H25" stroke="#159d8e"/>
+        </svg>
+        <p className="mb-1 font-semibold">No saved alignments</p>
+        <p className="opacity-70">Use Create alignment to add reads or compare sequences.</p>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full">
-      <ul className="w-56 shrink-0 overflow-y-auto border-r border-current/10 py-1 text-[12px]">
+    <div className="flex h-full flex-col">
+      <ul className="flex shrink-0 overflow-x-auto border-b border-current/10 text-[12px]">
         {alignments.map((alignment) => (
           <li key={alignment.id}>
             <button
-              className={`block w-full px-3 py-2 text-left ${alignment.id === active?.id ? 'bg-teal/20' : 'hover:bg-current/5'}`}
+              className={`block max-w-64 whitespace-nowrap px-3 py-2 text-left ${alignment.id === active?.id ? 'bg-teal/20' : 'hover:bg-current/5'}`}
               onClick={() => onSelect(alignment.id)}
             >
               <span className="block truncate font-medium">{alignment.name}</span>
               <span className="block truncate opacity-60">
-                {`${alignment.rows.length - 1} read${alignment.rows.length === 2 ? '' : 's'} · ${whenToRead(alignment)}`}
+                {`${alignment.method==='template'?(alignment.rows.length-1)+(alignment.rows.length===2?' read':' reads'):alignment.rows.length+' sequences'} · ${whenToRead(alignment)}`}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      {active && <AlignmentPane alignment={active} onRemove={onRemove} onDescribe={onDescribe} />}
+      {active && <AlignmentPane key={active.id} alignment={active} onRemove={onRemove} onDescribe={onDescribe} />}
     </div>
   );
 }
@@ -113,7 +117,7 @@ function AlignmentPane({ alignment, onRemove, onDescribe }: {
             <h2 className="font-semibold">{alignment.name}</h2>
             <span className="opacity-65">
               {alignment.method === 'template'
-                ? `${alignment.rows.length - 1} read${alignment.rows.length === 2 ? '' : 's'} against ${alignment.referenceName}`
+                ? `${alignment.method==='template'?(alignment.rows.length-1)+(alignment.rows.length===2?' read':' reads'):alignment.rows.length+' sequences'} against ${alignment.referenceName}`
                 : `${alignment.rows.length} sequences, aligned to each other`}
             </span>
             <span className="opacity-65">
@@ -133,7 +137,7 @@ function AlignmentPane({ alignment, onRemove, onDescribe }: {
         </ul>
       )}
 
-      <div ref={ref} className="seq-mono min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35]">
+      <div ref={ref} className="seq-mono min-h-0 flex-1 overflow-auto p-4 text-[12px] leading-[1.35]">
         {blocks.map((from) => {
           const to = Math.min(from + perLine, alignment.columns);
           const referenceChunk = reference?.aligned.slice(from, to) ?? '';

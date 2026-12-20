@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme, overhangKind } from '../core/enzymes';
-import { findBindings, meltingTemp, type PrimerBinding } from '../core/primers';
+import {meltingTemp} from '../core/primers';
+import {displaySites,type DisplaySite} from './primerSites';
 import { gcContent, subsequence } from '../core/sequence';
 import type { DnaSequence } from '../core/types';
 import { featureColor } from '../core/types';
@@ -152,7 +153,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
   /** Leave out when the panel's own Create button offers primer design. */
   onDesign?: () => void;
 }) {
-  const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
+  const bindings = useMemo(() => displaySites(doc), [doc]);
   if (doc.primers.length === 0) {
     return (
       <Empty>
@@ -242,8 +243,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
       </table>
       <Note>
         Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt. A number beside a
-        binding site counts the 5′ bases that do not match the template, as an added restriction
-        site or assembly overlap will not.
+        site counts differences from the template. Manually placed annotations show the selected coordinates.
       </Note>
     </Scroll>
   );
@@ -332,7 +332,8 @@ function Note({ children }: { children: React.ReactNode }) {
 }
 
 /** A sentence describing how a primer sits on the template. */
-export function describeBinding(b: PrimerBinding): string {
+export function describeBinding(b: DisplaySite): string {
+  if ('marks' in b) return `Selected site ${b.start+1}–${b.end} · ${b.strand===1?'forward':'reverse'} · ${b.mismatches} mismatch${b.mismatches===1?'':'es'}`;
   const where = `${b.matchLength} bases match from ${formatBases(b.start + 1)} on the ${b.strand === 1 ? 'forward' : 'reverse'} strand`;
   const parts = [where];
   if (b.mismatches > 0) parts.push(`${b.mismatches} of the ${b.tail.length} bases in the 5′ tail (${b.tail}) do not match`);

@@ -110,7 +110,7 @@ Shift-click another residue in the same translation or reading frame to select a
 
 The **Visibility** menu controls sequence tracks, map labels and annotations. In Split view, choose a linear or circular map. Cut site visibility applies across both panes. Display settings last for the current session.
 
-The **Create** dropdown contains annotation, primer, translation and new record commands. Right-click a selection for Copy and Copy special. Right-click a primer in the editor, linear map or Primers panel to detach it from the active record. Repository entries are retained. Primer letters outside the outlined runs indicate unpaired ends or differences. Underlined orange letters indicate mismatches. The Overhang field sets the unpaired display length without changing the alignment search.
+The **Create** dropdown contains annotation, primer, translation and new record commands. Right-click a selection for Copy and Copy special. Right-click a primer in the editor, linear map or Primers panel to detach it from the active record. Repository entries are retained. Primer letters outside the outlined runs indicate unpaired ends or differences. In the creation preview, matches have a blue background, mismatches are red and the overhang is gray. A selection pins the annotation to its 3′ coordinate. An annotation records the chosen position and does not validate binding. Selecting the entire record and replacing it with a shorter sequence invokes the automatic site search unless you set Overhang manually.
 
 Click a primer name in the Primers panel to select its first binding site. For multiple sites, choose a position in **Binds**. Right-click an arrow and choose **Show primer** to focus its entry. Shift-click a second primer, annotation or map label to select both regions and the bases between them. Further Shift-clicks keep the first region fixed.
 
@@ -118,7 +118,7 @@ Click a primer name in the Primers panel to select its first binding site. For m
 
 Open **Primers → Attach from Primer Sheet** or **Attach from sheet** in the Primers panel. The picker combines the repository and open documents, with one row per distinct sequence. Choose an open notebook table, paste spreadsheet cells, or open a CSV or TSV file. Use Name and Sequence column headings. Only checked new rows are attached. Matching repository entries keep their saved names and links.
 
-Expand a result to compare the two strings. The review compares the whole entry against both strands, counts substitutions and individual gap characters separately, and shows the first best match per strand with a count of tied starts. Limits range from 0 to 8 each and last for the session. Ambiguity codes are compared literally. The review does not change map arrows, which use Ligate's existing exact 3′ match rule. A review match may have no arrow, and a primer with a tail can have an arrow without a full-length match.
+Expand a result to compare the two strings. The review compares the whole entry against both strands, counts substitutions and individual gap characters separately, and shows the first best match per strand with a count of tied starts. Limits range from 0 to 8 each and last for the session. Ambiguity codes are compared literally. Sheet review leaves automatic map arrows under Ligate’s existing exact 3′ match rule. A review match may have no arrow, and a primer with a tail can have an arrow without a full-length match.
 
 Open **Export files** in the right sidebar to download GenBank, FASTA or a CSV of attached primers. GenBank includes hidden annotations. Use the repository's CSV export for the whole library. Save these files before closing the app.
 
@@ -129,3 +129,22 @@ Drag or Shift-click to extend a range. Copy and paste rectangular ranges, or use
 The **Translations** filter in Annotations lets you hide individual translations while keeping their annotation bars. Switch back to annotations to hide the feature in both views. Visibility changes leave the saved record intact.
 
 Use **Copy to…** to name a copy and choose its destination. Use the zoom buttons on a plasmid map and click the percentage to fit the whole map. The notebook's **Align** control applies to the selected cells and carries over to saved notes and print.
+
+
+### Importing a Benchling export
+
+Choose **Set project folder** before a large import. Drop a project ZIP on **Import ZIP or folder** in Projects, or click to browse. A folder picker also accepts an extracted directory. Inspect the paths and warnings, choose a parent and name the new folder. The import creates the folder tree in one undoable action. Supported sequences become editable records. Other files, including PDF and HTML exports, are preserved as downloadable attachments inside notebook entries. Empty folders are omitted. The importer reads up to 1,000 ZIP entries and 200 MB per batch. It does not sign in or synchronize.
+
+### Saved versions and Undo
+
+Right-click a tab and choose **Version history**, or open the sequence History panel. **Open copy** restores a snapshot to a separate tab. Changed records are versioned on autosave. **File → Save** also records a manual version. Project snapshots use the **Ligate versions** folder and the project index. Local history uses IndexedDB in this browser profile. Snapshots can contain sensitive data and consume storage as they accumulate. History starts when this build saves a record. Keep the whole project folder together when backing it up.
+
+Undo and Redo in the top bar cover edits, selections, display options, zoom, rotation and navigation within the current session. They cannot recall downloads, print jobs or previously written version files.
+
+### Navigation and files
+
+- Use the sidebar **+** or **Create new** and type to search commands. **Create → New AA sequence** opens a forward or reverse translation.
+- Sequence rulers mark every twentieth base. Drag an amber selection by either triangular endpoint. Click a translation line to select its full range, or click a residue to select its codon.
+- Each map has its own zoom slider, buttons and pinch support. Click the percentage to reset. Scroll to rotate a plasmid and Shift-scroll to pan a zoomed view.
+- Hover over a primer to see details. Click to pin its card, then click its name to open the panel. **Attach from sheet** shows the source, destination, and a searchable grid. Extra spreadsheet columns are for review only.
+- Under **Alignments → Create alignment**, drop files or browse. Compare sequences can combine imported files and project records.
