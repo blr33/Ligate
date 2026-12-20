@@ -29,3 +29,11 @@ body {
   font-variant-ligatures: none;
   letter-spacing: 0;
 }
+
+/* The typing cursor in Sequence Map blinks, as a text cursor does. */
+@keyframes seq-caret-blink {
+  50% { opacity: 0; }
+}
+.seq-caret {
+  animation: seq-caret-blink 1.05s step-end infinite;
+}

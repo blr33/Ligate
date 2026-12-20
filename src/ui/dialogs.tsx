@@ -30,7 +30,7 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
 
   return (
     <Modal
-      title="Add feature"
+      title="Create annotation"
       onClose={onClose}
       footer={
         <>
@@ -40,7 +40,7 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
             disabled={name.trim() === ''}
             onClick={() => { onAdd(name.trim(), type, strand); onClose(); }}
           >
-            Add
+            Save annotation
           </button>
         </>
       }
@@ -70,19 +70,22 @@ export function AddFeatureDialog({ selection, onAdd, onClose }: {
   );
 }
 
-export function AddPrimerDialog({ doc, selection, onAdd, onClose }: {
+export function AddPrimerDialog({ doc, selection, strand = 1, onAdd, onClose }: {
   doc: DnaSequence;
   selection: Selection;
+  /** A reverse primer is the reverse complement of the selected bases. */
+  strand?: Strand;
   onAdd: (name: string, sequence: string) => void;
   onClose: () => void;
 }) {
-  const region = subsequence(doc, selection.start, selection.end);
+  const bases = subsequence(doc, selection.start, selection.end);
+  const region = strand === 1 ? bases : reverseComplement(bases);
   const [name, setName] = useState('');
   const [sequence, setSequence] = useState(region);
 
   return (
     <Modal
-      title="Add primer"
+      title={strand === 1 ? 'Create forward primer' : 'Create reverse primer'}
       onClose={onClose}
       footer={
         <>

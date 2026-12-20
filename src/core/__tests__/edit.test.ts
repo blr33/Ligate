@@ -93,3 +93,34 @@ describe('selectionAs', () => {
     expect(selectionAs(doc(), 0, 4, 'reverseComplement')).toBe('TTTT');
   });
 });
+
+import { cleanPastedBases, copySpecial, threeLetter } from '../edit';
+
+describe('copySpecial', () => {
+  it('gives each form of the selection', () => {
+    expect(copySpecial('ATGAAATAA', 'reverseComplement')).toBe('TTATTTCAT');
+    expect(copySpecial('ATGC', 'complement')).toBe('TACG');
+    expect(copySpecial('ATGAAATAA', 'translation')).toBe('MK*');
+    expect(copySpecial('ATGAAATAA', 'translation3')).toBe('MetLysTer');
+    expect(copySpecial('TTATTTCAT', 'translationReverse')).toBe('MK*');
+    expect(copySpecial('ATGT', 'rna')).toBe('AUGU');
+    expect(copySpecial('ACGT', 'fasta', 'pUC19 1-4')).toBe('>pUC19 1-4\nACGT\n');
+  });
+  it('writes unknown residues as Xaa', () => {
+    expect(threeLetter('MXZ')).toBe('MetXaaXaa');
+  });
+});
+
+describe('cleanPastedBases', () => {
+  it('keeps bases and drops numbers, spaces and FASTA headers', () => {
+    expect(cleanPastedBases('>seq one\n  1 atgc nnry\n 11 ggcc\n').bases).toBe('ATGCNNRYGGCC');
+  });
+  it('reads RNA as DNA', () => {
+    expect(cleanPastedBases('AUGC').bases).toBe('ATGC');
+  });
+  it('refuses text that is not sequence', () => {
+    const result = cleanPastedBases('hello world');
+    expect(result.bases).toBe('');
+    expect(result.rejected).toContain('E');
+  });
+});

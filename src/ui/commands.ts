@@ -124,7 +124,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'view.sequence', label: 'Sequence Map', shortcut: 'Mod+1', run: () => a.setView('sequence'), checked: ctx.view === 'sequence' },
         { id: 'view.linear', label: 'Linear Map', shortcut: 'Mod+2', run: () => a.setView('linear'), checked: ctx.view === 'linear' },
         { id: 'view.map', label: 'Plasmid', shortcut: 'Mod+3', run: () => a.setView('map'), checked: ctx.view === 'map' },
-        { id: 'view.features', label: 'Features Panel', shortcut: 'Mod+4', run: () => a.setPanel('features'), checked: ctx.panel === 'features', separatorBefore: true },
+        { id: 'view.features', label: 'Annotations Panel', shortcut: 'Mod+4', run: () => a.setPanel('features'), checked: ctx.panel === 'features', separatorBefore: true },
         { id: 'view.primers', label: 'Primers Panel', shortcut: 'Mod+5', run: () => a.setPanel('primers'), checked: ctx.panel === 'primers' },
         { id: 'view.enzymes', label: 'Enzymes Panel', shortcut: 'Mod+6', run: () => a.setPanel('enzymes'), checked: ctx.panel === 'enzymes' },
         { id: 'view.alignments', label: 'Alignments Panel', shortcut: 'Mod+7', run: () => a.setPanel('alignments'), checked: ctx.panel === 'alignments' },
@@ -162,14 +162,14 @@ export function buildMenus(ctx: CommandContext): Menu[] {
     {
       title: 'Features',
       items: [
-        { id: 'feat.add', label: 'Add Feature from Selection…', run: a.addFeatureFromSelection, enabled: sel },
+        { id: 'feat.add', label: 'Create Annotation from Selection…', run: a.addFeatureFromSelection, enabled: sel },
         { id: 'feat.detectCommon', label: 'Detect Common Features…', run: a.detectFeatures, enabled: doc, separatorBefore: true },
       ],
     },
     {
       title: 'Primers',
       items: [
-        { id: 'prim.add', label: 'Add Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
+        { id: 'prim.add', label: 'Create Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
         { id: 'prim.design', label: 'Design Primers…', run: a.designPrimers, enabled: doc },
         { id: 'prim.wizard', label: 'Primer Wizard…', run: a.primerWizard, enabled: doc },
         { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setPanel('primers'), enabled: doc, separatorBefore: true },

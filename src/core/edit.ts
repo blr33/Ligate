@@ -103,3 +103,68 @@ export function asForm(seq: string, form: SequenceForm): string {
 export function selectionAs(doc: DnaSequence, start: number, end: number, form: SequenceForm): string {
   return asForm(subsequence(doc, start, end), form);
 }
+
+const THREE_LETTER: Record<string, string> = {
+  A: 'Ala', R: 'Arg', N: 'Asn', D: 'Asp', C: 'Cys', E: 'Glu', Q: 'Gln', G: 'Gly',
+  H: 'His', I: 'Ile', L: 'Leu', K: 'Lys', M: 'Met', F: 'Phe', P: 'Pro', S: 'Ser',
+  T: 'Thr', W: 'Trp', Y: 'Tyr', V: 'Val', '*': 'Ter', X: 'Xaa',
+};
+
+/** A protein written with three-letter residue codes, for example MetLysTer. */
+export function threeLetter(protein: string): string {
+  let out = '';
+  for (const residue of protein) out += THREE_LETTER[residue] ?? 'Xaa';
+  return out;
+}
+
+/** The choices under "Copy special", in the order they are offered. */
+export type CopySpecial =
+  | 'reverseComplement' | 'complement' | 'translation' | 'translation3' | 'translationReverse' | 'rna' | 'fasta';
+
+export const COPY_SPECIAL_LABELS: Record<CopySpecial, string> = {
+  reverseComplement: 'Reverse complement',
+  complement: 'Complement',
+  translation: 'Translation (one-letter)',
+  translation3: 'Translation (three-letter)',
+  translationReverse: 'Translation of reverse strand',
+  rna: 'RNA',
+  fasta: 'FASTA',
+};
+
+/**
+ * The selected bases in a copy-special form. Translations read in frame from
+ * the first selected base, as Benchling does; a trailing partial codon is left out.
+ */
+export function copySpecial(bases: string, form: CopySpecial, name = 'selection'): string {
+  const seq = bases.toUpperCase();
+  switch (form) {
+    case 'reverseComplement': return reverseComplement(seq);
+    case 'complement': return asForm(seq, 'complement');
+    case 'translation': return translate(seq);
+    case 'translation3': return threeLetter(translate(seq));
+    case 'translationReverse': return translate(reverseComplement(seq));
+    case 'rna': return seq.replace(/T/g, 'U');
+    case 'fasta': return `>${name}\n${(seq.match(/.{1,60}/g) ?? []).join('\n')}\n`;
+  }
+}
+
+/** Letters a DNA sequence may hold: the four bases and the IUPAC ambiguity codes. */
+const NUCLEOTIDE = /^[ACGTRYSWKMBDHVN]*$/;
+
+/**
+ * Text from the clipboard turned into bases to paste. FASTA header lines,
+ * numbers, spaces and line breaks are dropped, and U is read as T. Anything
+ * else that is not a base is refused rather than silently thrown away.
+ */
+export function cleanPastedBases(text: string): { bases: string; rejected: string } {
+  const body = text
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith('>'))
+    .join('')
+    .replace(/[\s\d/*-]/g, '')
+    .toUpperCase()
+    .replace(/U/g, 'T');
+  if (NUCLEOTIDE.test(body)) return { bases: body, rejected: '' };
+  const rejected = [...new Set(body.replace(/[ACGTRYSWKMBDHVN]/g, ''))].join('');
+  return { bases: '', rejected };
+}
