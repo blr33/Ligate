@@ -101,7 +101,7 @@ function parseOneGenBank(text: string): DnaSequence | null {
   };
 }
 
-function parseFeatureTable(lines: string[], seqLength: number): Feature[] {
+export function parseFeatureTable(lines: string[], seqLength: number): Feature[] {
   const features: Feature[] = [];
   let type: string | null = null;
   let locationText = '';
