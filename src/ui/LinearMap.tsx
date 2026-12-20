@@ -1,3 +1,4 @@
+import type { Tracks } from './Visibility';
 import { useMapDrag } from './useMapDrag';
 import { useMemo } from 'react';
 import type { CutSite } from '../core/enzymes';
@@ -8,6 +9,7 @@ import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
 
 interface Props {
+  tracks: Tracks;
   doc: DnaSequence;
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
@@ -28,7 +30,7 @@ const ROW = 20;
  * arrows below it, and primers under those. This is the view for seeing the
  * layout of a construct at a glance, without reading any bases.
  */
-export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
+export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
   const n = doc.seq.length;
 
   const sites = useMemo(() => {
@@ -104,7 +106,7 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
         )}
 
         {/* Features as arrows under the backbone, packed so none overlap. */}
-        {doc.features.map((feature) => {
+        {tracks.mapAnnotations && doc.features.map((feature) => {
           const row = rows.get(feature.id) ?? 0;
           const y = AXIS_Y + 22 + row * ROW;
           const from = x(feature.start);
@@ -140,7 +142,7 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
         })}
 
         {/* Primers, as short arrows under everything else. */}
-        {bindings.map((binding, i) => {
+        {tracks.mapPrimers && bindings.map((binding, i) => {
           const y = AXIS_Y + 26 + featureRows * ROW;
           const from = x(binding.start);
           const to = Math.max(from + 3, x(binding.end));

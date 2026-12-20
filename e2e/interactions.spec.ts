@@ -79,3 +79,74 @@ test('linear and circular map enzyme labels select the same interval', async ({p
   await page.getByRole('img',{name:/Linear map/}).getByText(name!,{exact:true}).first().click();
   await expect(coords).toHaveText(expected);
 });
+
+test('residue numbering and translation actions distinguish codon and full feature', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const number = page.getByRole('button', { name: 'Select amino acid 2 of AmpR', exact: true });
+  const residue = page.getByRole('button', { name: /^AmpR, S2, bases / }).first();
+  const editor = page.locator('[data-seq-editor]');
+  await number.click();
+  await expect(editor).toHaveValue('AGT');
+  const action = async (name: string) => {
+    await residue.click({ button: 'right' });
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await action('Copy amino acids for this translation');
+  await expect.poll(clipboard).toMatch(/^MS.{138}$/);
+  await expect(editor).toHaveValue('AGT');
+  await action('Copy bases for this translation');
+  await expect.poll(clipboard).toMatch(/^ATGAGT.{414}$/);
+  await action('Hide amino acid positions');
+  await expect(number).toHaveCount(0);
+  await action('Show amino acid positions');
+  await expect(number).toBeVisible();
+  await action('Select full translation');
+  await expect(editor).toHaveValue(/^.{420}$/);
+  await action('Create amino acid sequence…');
+  const dialog = page.getByRole('dialog', { name: 'Translate' });
+  await expect(dialog.locator('option:checked').first()).toHaveText('The selection, bases 61–480');
+});
+
+test('visibility options keep split panes independent and preserve selection', async ({ page }) => {
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('button', { name: /^AmpR, M1, bases / }).first().click();
+  await page.getByRole('button', { name: 'Visibility options' }).click();
+  const panel = page.getByRole('group', { name: 'Visible tracks' });
+  const toggle = (name: string) => panel.getByRole('checkbox', { name, exact: true }).click();
+  await toggle('Complement');
+  await expect(page.locator('[data-complement]')).toHaveCount(0);
+  await toggle('Annotations');
+  await expect(page.getByRole('button', { name: 'AmpR promoter', exact: true })).toHaveCount(0);
+  const circular = page.getByRole('img', { name: /Circular map/ });
+  await expect(circular.getByText('AmpR', { exact: true })).toBeVisible();
+  await toggle('Feature labels');
+  await expect(circular.getByText('AmpR', { exact: true })).toHaveCount(0);
+  await toggle('Translations');
+  await expect(page.locator('[title="Translation of AmpR"]')).toHaveCount(0);
+  await panel.getByLabel('Split map type').selectOption('linear');
+  await expect(page.getByRole('img', { name: /Linear map/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('[data-seq-editor]')).toHaveValue('ATG');
+});
+
+test('Shift-click extends and shrinks whole-codon selections across lines', async ({ page }) => {
+  const editor = page.locator('[data-seq-editor]');
+  const aa = (n: number) => page.getByRole('button', { name: new RegExp('^AmpR, .'+n+', bases ') }).first();
+  const shift = { modifiers: ['Shift'] as ['Shift'] };
+  await aa(1).click();
+  await aa(4).click(shift);
+  await expect(editor).toHaveValue(/^.{12}$/);
+  await aa(40).click(shift);
+  await expect(editor).toHaveValue(/^.{120}$/);
+  await aa(2).click(shift);
+  await expect(editor).toHaveValue('ATGAGT');
+  await aa(4).click();
+  await aa(1).click(shift);
+  await expect(editor).toHaveValue(/^.{12}$/);
+  await aa(6).click(shift);
+  await expect(editor).toHaveValue(/^.{9}$/);
+  await page.getByRole('button', { name: /^lacZ-alpha, M1, bases / }).first().click(shift);
+  await expect(editor).toHaveValue(/^.{3}$/);
+});

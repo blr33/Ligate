@@ -1,3 +1,4 @@
+import Visibility, { defaultTracks, type Tracks, type Track } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
 import { DialogNavigation } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -65,6 +66,9 @@ export default function App() {
   const item = store.activeItem();
   const protein = store.activeProtein();
   const note = store.activeNote();
+  const [tracks, setTracks] = useState(defaultTracks);
+  const [linearSplit, setLinearSplit] = useState(false);
+  const toggleTrack = (key: Track) => setTracks(prev => ({ ...prev, [key]: !prev[key] }));
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [filter, setFilter] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 960);
@@ -412,6 +416,9 @@ export default function App() {
                 {VIEW_LABELS[tab]}
               </button>
             ))}
+            {doc && <Visibility view={store.view} tracks={tracks} toggle={toggleTrack}
+              linear={linearSplit} setLinear={setLinearSplit} cuts={store.showEnzymes}
+              toggleCuts={store.toggleShowEnzymes} frames={store.showFrames} toggleFrames={store.toggleShowFrames}/>}
           </nav>
 
           {doc && (
@@ -453,6 +460,10 @@ export default function App() {
               {item ? (
                 <Body
                   item={item}
+                  tracks={tracks}
+                  linearSplit={linearSplit}
+                  toggleIndices={() => toggleTrack('indices')}
+                  openTranslation={() => setDialog('translate')}
                   onCreateAnnotation={() => setDialog('feature')}
                   onCreatePrimer={createPrimer}
                   onType={askBeforeTyping}
@@ -765,8 +776,12 @@ export default function App() {
   );
 }
 
-function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
+function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
   item: Item;
+  tracks: Tracks;
+  linearSplit: boolean;
+  toggleIndices: () => void;
+  openTranslation: () => void;
   onCreateAnnotation: () => void;
   onCreatePrimer: (strand: Strand) => void;
   onType: (bases: string) => void;
@@ -789,39 +804,26 @@ function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
   if (isProtein(item)) return <ProteinBody protein={item} />;
 
   const doc = item as DnaSequence;
+  const mapProps = { doc, cutSites, onlyUniqueCutters: store.onlyUniqueCutters,
+    selection: store.selection, onSelect: store.select, tracks };
   switch (store.view) {
     case 'linear':
-      return (
-        <LinearMap
-          doc={doc}
-          cutSites={cutSites}
-          onlyUniqueCutters={store.onlyUniqueCutters}
-          selection={store.selection}
-          onSelect={store.select}
-        />
-      );
+      return <LinearMap {...mapProps}/>;
     case 'map':
-      return (
-        <PlasmidMap
-          doc={doc}
-          cutSites={cutSites}
-          onlyUniqueCutters={store.onlyUniqueCutters}
-          selection={store.selection}
-          onSelect={store.select}
-        />
-      );
+      return <PlasmidMap {...mapProps}/>;
     case 'sequence':
     case 'split':
       return (
         <div className={store.view === 'split' ? 'split-view' : 'h-full'}>
-          {store.view === 'split' && <PlasmidMap doc={doc} cutSites={cutSites}
-            onlyUniqueCutters={store.onlyUniqueCutters} selection={store.selection} onSelect={store.select}/>}
+          {store.view === 'split' && (linearSplit ? <LinearMap {...mapProps}/> : <PlasmidMap {...mapProps}/>)}
         <SequenceView
           doc={doc}
           cutSites={cutSites}
           selection={store.selection}
           onSelect={store.select}
-          showTranslation
+          tracks={tracks}
+          toggleIndices={toggleIndices}
+          openTranslation={openTranslation}
           showFrames={store.showFrames}
           cursor={store.cursor}
           onPlaceCursor={store.placeCursor}

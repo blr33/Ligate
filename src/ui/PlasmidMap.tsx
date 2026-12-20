@@ -1,3 +1,4 @@
+import type { Tracks } from './Visibility';
 import { useMapDrag } from './useMapDrag';
 import { useMemo, useRef, useLayoutEffect, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
@@ -8,6 +9,7 @@ import type { Selection } from '../state/store';
 import { angleFor, arcArrowPath, formatBases, layoutLabels, polar } from './geometry';
 
 interface Props {
+  tracks: Tracks;
   doc: DnaSequence;
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
@@ -21,7 +23,7 @@ const CY = SIZE / 2;
 const BACKBONE = 170;
 const TRACK = 16;
 
-export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
+export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
   const n = doc.seq.length;
   const circular = doc.topology === 'circular';
 
@@ -64,7 +66,7 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
     if (!svg.current) return;
     const box = svg.current.getBBox();
     setPadding(Math.ceil(Math.max(0,-box.x,box.x + box.width - SIZE)) + 10);
-  },[doc,siteLabels,featureLabels]);
+  },[doc,siteLabels,featureLabels,tracks.mapAnnotations,tracks.mapLabels]);
 
   const drag = useMapDrag(n, onSelect, (x, y, initial) => {
     if (!circular) {
@@ -102,7 +104,7 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
 
       {selection && <SelectionArc selection={selection} length={n} />}
 
-      {doc.features.map((f) => {
+      {tracks.mapAnnotations && doc.features.map((f) => {
         const ring = rings.get(f.id) ?? 0;
         const rOuter = BACKBONE + TRACK / 2 + ring * (TRACK + 3);
         const rInner = rOuter - TRACK;
@@ -125,7 +127,7 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
         );
       })}
 
-      {featureLabels.map(({ item, angle, y, side }) => {
+      {tracks.mapAnnotations && tracks.mapLabels && featureLabels.map(({ item, angle, y, side }) => {
         const anchor = polar(CX, CY, BACKBONE + 26, angle);
         const x = side === 'right' ? CX + BACKBONE + 56 : CX - BACKBONE - 56;
         return (

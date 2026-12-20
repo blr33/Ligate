@@ -97,3 +97,7 @@ Use **Split** to see the map and sequence together. Ctrl/Cmd+K accepts a one-bas
 - Click the translation name at the left of a row or double-click a colored amino acid to select its entire feature. Right-click the name or a residue to open the sequence menu for that range.
 - Click a map label or drag along a backbone. Split view reveals the selected region. Click Start or End in the status bar to return to the selection.
 - Map selections use a single continuous interval between coordinates. They cannot wrap across the circular origin.
+
+Shift-click another residue in the same translation or reading frame to select a range of whole codons. The first residue stays fixed until a new selection starts. Right-click a translated residue to toggle numbering, copy the full region as amino acids or coding-strand bases, or open the Translate dialog for the whole feature. Ordinary Copy acts on the current selection.
+
+The **Visibility** menu controls sequence tracks, map labels and annotations. In Split view, choose a linear or circular map. Cut site visibility applies across both panes. Display settings last for the current session.

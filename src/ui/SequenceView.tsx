@@ -1,3 +1,4 @@
+import type { Tracks } from './Visibility';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cleanPastedBases, COPY_SPECIAL_LABELS, copySpecial, type CopySpecial } from '../core/edit';
 import type { CutSite } from '../core/enzymes';
@@ -16,7 +17,9 @@ interface Props {
   cutSites: CutSite[];
   selection: Selection | null;
   onSelect: (selection: Selection | null) => void;
-  showTranslation: boolean;
+  tracks: Tracks;
+  toggleIndices: () => void;
+  openTranslation: () => void;
   /** Show all three reading frames of both strands, as well as the features' own. */
   showFrames?: boolean;
   /** Where typing goes when nothing is selected: a position between bases. */
@@ -41,12 +44,13 @@ const TYPABLE = /^[acgtnryswkmbdhvu]$/i;
 const SELECTION_FILL = 'rgba(47, 111, 208, 0.22)';
 
 interface MenuState {
+  translation?: Selection;
   x: number;
   y: number;
 }
 
 export default function SequenceView({
-  doc, cutSites, selection, onSelect, showTranslation, showFrames = false,
+  doc, cutSites, selection, onSelect, tracks, toggleIndices, openTranslation, showFrames = false,
   cursor = null, onPlaceCursor, onType, onDelete, onCreateAnnotation, onCreatePrimer, onMessage,
 }: Props) {
   const { ref, perLine, charWidth } = useBasesPerLine();
@@ -316,15 +320,41 @@ export default function SequenceView({
     }
   };
 
-  const selectTrack = useCallback((range: Selection | null, context?: React.MouseEvent) => {
+  const selectTrack = useCallback((range: Selection | null, context?: React.MouseEvent, translation?: Selection) => {
     context?.preventDefault();
     context?.stopPropagation();
-    setMenu(context ? { x: context.clientX, y: context.clientY } : null);
+    setMenu(context ? { x: context.clientX, y: context.clientY, translation } : null);
     setTyped('');
     anchor.current = range?.start ?? null;
     input.current?.focus({ preventScroll: true });
     selectHere(range);
   }, [selectHere]);
+
+  // Preserve the first codon while Shift-click extends, shrinks or reverses a range.
+  const codonAnchor = useRef<{ track: string; first: Selection; last: Selection } | null>(null);
+  useLayoutEffect(() => {
+    if (codonAnchor.current?.last !== selection) codonAnchor.current = null;
+  }, [selection]);
+  const selectCodon = useCallback((range: Selection, track: string, extend: boolean) => {
+    const prior = codonAnchor.current;
+    const first = extend && prior?.track === track ? prior.first : range;
+    const last = { start: Math.min(first.start, range.start), end: Math.max(first.end, range.end), strand: range.strand };
+    codonAnchor.current = { track, first, last };
+    selectTrack(last);
+    anchor.current = range.start < first.start ? first.end : first.start;
+  }, [selectTrack]);
+
+  function translationActions(region: Selection) {
+    const bases = doc.seq.slice(region.start, region.end);
+    const oriented = region.strand === 1 ? bases : reverseComplement(bases);
+    return [
+      { label: tracks.indices ? 'Hide amino acid positions' : 'Show amino acid positions', run: toggleIndices },
+      { label: 'Select full translation', run: () => selectTrack(region) },
+      { label: 'Copy amino acids for this translation', run: () => copyText(translate(oriented), 'amino acids') },
+      { label: 'Copy bases for this translation', run: () => copyText(oriented, 'translation bases') },
+      { label: 'Create amino acid sequence…', run: () => { selectTrack(region); openTranslation(); } },
+    ];
+  }
 
   const onContextMenu = (e: React.MouseEvent) => {
     const position = positionAt(e.clientX, e.clientY, e.target as Element);
@@ -404,9 +434,10 @@ export default function SequenceView({
                 charWidth={charWidth}
                 sitesByBase={sitesByBase}
                 primerDraws={primerDraws}
-                showTranslation={showTranslation}
+                tracks={tracks}
                 showFrames={showFrames}
                 onSelect={selectTrack}
+                selectCodon={selectCodon}
               />
               {highlight && (
                 <div
@@ -430,6 +461,7 @@ export default function SequenceView({
       </div>
       {menu && (
         <SequenceMenu
+          extraActions={menu.translation && translationActions(menu.translation)}
           x={menu.x}
           y={menu.y}
           hasSelection={selection !== null}
@@ -472,7 +504,7 @@ function isMac(): boolean {
  * over it. Kept apart so dragging a selection does not redraw every base.
  */
 const LineContent = memo(function LineContent({
-  doc, start, width, charWidth, sitesByBase, primerDraws, showTranslation, showFrames, onSelect,
+  doc, start, width, charWidth, sitesByBase, primerDraws, tracks, showFrames, onSelect, selectCodon,
 }: {
   doc: DnaSequence;
   charWidth: number;
@@ -480,12 +512,13 @@ const LineContent = memo(function LineContent({
   width: number;
   sitesByBase: Map<number, CutSite[]>;
   primerDraws: PrimerDraw[];
-  showTranslation: boolean;
+  tracks: Tracks;
   showFrames: boolean;
-  onSelect: (selection: Selection | null, context?: React.MouseEvent) => void;
+  selectCodon: (range: Selection, track: string, extend: boolean) => void;
+  onSelect: (selection: Selection | null, context?: React.MouseEvent, translation?: Selection) => void;
 }) {
   const chunk = doc.seq.slice(start, start + width);
-  const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
+  const translations = tracks.translations && !showFrames ? translationRows(doc, start, width) : [];
 
   // Bases run as plain text, broken only where an enzyme cuts, so a long
   // sequence stays quick to draw.
@@ -502,25 +535,25 @@ const LineContent = memo(function LineContent({
 
   return (
     <>
-      <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
+      {tracks.primers && <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
       <div className="flex">
         <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
-          {formatBases(start + 1)}
+          {tracks.axis && formatBases(start + 1)}
         </span>
         <span className="min-h-[1.35em] whitespace-pre" data-bases={chunk.length}>
           {pieces.map((piece, k) => (piece.cuts
             ? (
-              <span key={k} className="border-l border-coral" title={piece.cuts.map((c) => c.enzyme.name).join(', ')}>
+              <span key={k} className="shadow-[inset_1px_0_var(--color-coral)]" title={piece.cuts.map((c) => c.enzyme.name).join(', ')}>
                 {piece.text}
               </span>
             )
             : piece.text))}
         </span>
       </div>
-      <div className="flex opacity-45">
+      {tracks.complement && <div className="flex opacity-45" data-complement>
         <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
         <span className="whitespace-pre">{complement(chunk)}</span>
-      </div>
+      </div>}
       {showFrames && ([1, -1] as const).map(strand => FRAMES.map(frame => {
         const label = (strand === 1 ? '+' : '-') + (frame + 1);
         return (
@@ -535,7 +568,7 @@ const LineContent = memo(function LineContent({
                 return (
                   <button key={i} className="cursor-pointer hover:bg-teal/40 focus-visible:bg-teal/40"
                     aria-label={`Frame ${label}, ${letter}, bases ${range.start + 1}–${range.end}`}
-                    onClick={() => onSelect(range)} onContextMenu={e => onSelect(range, e)}>
+                    onClick={e => selectCodon(range, `frame:${label}`, e.shiftKey)} onContextMenu={e => onSelect(range, e)}>
                     {letter}
                   </button>
                 );
@@ -549,57 +582,69 @@ const LineContent = memo(function LineContent({
         // way the gene is read, as Benchling draws a translation.
         <div
           key={row.featureId}
-          className="relative mt-0.5 h-[14px]"
+          className={tracks.indices ? "relative mt-0.5 h-[26px]" : "relative mt-0.5 h-[14px]"}
           style={{ marginLeft: `${GUTTER * charWidth}px` }}
           title={`Translation of ${row.name}`}
         >
           <button
-            className="absolute right-full top-0 h-full cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-teal hover:bg-teal/15"
+            className="absolute right-full top-0 h-full cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-[#08796b] hover:bg-teal/15 dark:text-teal"
             style={{ width: GUTTER * charWidth - 3 }}
             title={`Select full translation of ${row.name} (${row.feature.start + 1}–${row.feature.end})`}
             aria-label={`Select full translation of ${row.name}`}
             onClick={() => onSelect(row.feature)}
-            onContextMenu={e => onSelect(row.feature, e)}
+            onContextMenu={e => onSelect(row.feature, e, row.feature)}
           >{row.name}</button>
           {row.residues.map((residue) => {
             const range = { start: residue.from, end: residue.from + 3, strand: row.strand };
             const span = (residue.end - residue.start) * charWidth;
             const tip = Math.min(3.5, span * 0.3);
             return (
-              <button
-                key={residue.start}
-                aria-label={`${row.name}, ${residue.letter}${residue.index}, bases ${range.start + 1}–${range.end}`}
-                onClick={e => onSelect(e.detail >= 2 ? row.feature : range)}
-                onContextMenu={e => onSelect(range, e)}
-                className="absolute top-0 h-[14px] cursor-pointer text-center hover:brightness-90 focus-visible:brightness-75 text-[10px] leading-[14px] text-navy"
-                style={{
-                  left: `${(residue.start - start) * charWidth}px`,
-                  width: `${span}px`,
-                  backgroundColor: residueColor(residue.letter),
-                  clipPath: row.strand === 1
-                    ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
-                    : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
-                }}
-                title={`${residue.letter} at ${row.name}`}
-              >
-                {residue.letter}
-              </button>
+              <span key={residue.start}>
+                <button
+                  aria-label={`${row.name}, ${residue.letter}${residue.index}, bases ${range.start + 1}–${range.end}`}
+                  onClick={e => e.detail >= 2 && !e.shiftKey ? onSelect(row.feature) : selectCodon(range, row.featureId, e.shiftKey)}
+                  onContextMenu={e => onSelect(range, e, row.feature)}
+                  className="absolute top-0 h-[14px] cursor-pointer text-center hover:brightness-90 focus-visible:brightness-75 text-[10px] leading-[14px] text-navy"
+                  style={{
+                    left: `${(residue.start - start) * charWidth}px`,
+                    width: `${span}px`,
+                    backgroundColor: residueColor(residue.letter),
+                    clipPath: row.strand === 1
+                      ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
+                      : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
+                  }}
+                  title={`${residue.letter} at ${row.name}`}
+                >
+                  {residue.letter}
+                </button>
+                {tracks.indices && residue.index % 2 === 0 &&
+                  residue.start <= residue.from + 1 && residue.end > residue.from + 1 && (
+                  <button
+                    className="absolute top-[14px] h-3 cursor-pointer text-center text-[9px] leading-3 tabular-nums opacity-65 hover:underline"
+                    style={{ left: (residue.start - start) * charWidth, width: span }}
+                    aria-label={`Select amino acid ${residue.index} of ${row.name}`}
+                    onClick={e => selectCodon(range, row.featureId, e.shiftKey)}
+                    onContextMenu={e => onSelect(range, e, row.feature)}
+                  >{residue.index}</button>
+                )}
+              </span>
             );
           })}
         </div>
       ))}
-      <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
+      {tracks.annotations && <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
     </>
   );
 });
 
 /** The right-click menu over the bases, laid out as Benchling's is. */
 function SequenceMenu({
-  x, y, hasSelection, editable, onClose, onCut, onCopy, onCopySpecial, onPaste, onDelete, onSelectAll,
+  extraActions, x, y, hasSelection, editable, onClose, onCut, onCopy, onCopySpecial, onPaste, onDelete, onSelectAll,
   onCreateAnnotation, onCreatePrimer,
 }: {
   x: number;
   y: number;
+  extraActions?: Array<{ label: string; run: () => void }>;
   hasSelection: boolean;
   editable: boolean;
   onClose: () => void;
@@ -651,6 +696,13 @@ function SequenceMenu({
       style={place}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {extraActions && <>
+        {extraActions.map(action => (
+          <button key={action.label} role="menuitem" className={item} onClick={run(action.run)}
+            onMouseEnter={() => setOpen(null)}>{action.label}</button>
+        ))}
+        {separator}
+      </>}
       <button role="menuitem" className={item} disabled={!hasSelection || !editable} onClick={run(onCut)} onMouseEnter={() => setOpen(null)}>
         Cut<Shortcut keys="X" />
       </button>
