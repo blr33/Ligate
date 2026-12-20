@@ -92,7 +92,8 @@ test('designs a primer pair and shows where it binds', async ({ page }) => {
   await page.getByRole('button', { name: 'Add both primers' }).click();
   await expect(page.getByRole('cell', { name: 'pDemo_F' })).toBeVisible();
   await page.getByRole('button', { name: 'Sequence', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'pDemo_F' }).first()).toBeVisible();
+  // Primers are drawn above the bases as arrows, named with their direction.
+  await expect(page.getByText('pDemo_F \u2192').first()).toBeVisible();
 });
 
 test('detects common features and adds them', async ({ page }) => {
@@ -280,4 +281,24 @@ test('says when there is no codon usage to measure', async ({ page }) => {
   await expect(dialog.getByText('No codons were found in that table.')).toBeVisible();
   await dialog.locator('textarea').fill('GCU 90\nGCC 10\nAUG 20');
   await expect(dialog.getByText(/Measured against pasted table/)).toBeVisible();
+});
+
+test('draws a primer as an arrow with bumps where it does not match', async ({ page }) => {
+  // A cloning primer carrying an EcoRI site on its 5' end, which the template lacks.
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('menuitem', { name: 'Select All' }).click();
+  await page.getByRole('menuitem', { name: 'Primers' }).click();
+  await page.getByRole('menuitem', { name: 'Add Primer from Selection…' }).click();
+  await page.getByLabel('Name').fill('lac_F EcoRI');
+  await page.locator('textarea').fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+
+  const primers = page.getByRole('img', { name: 'Primers' }).first();
+  await expect(primers).toBeVisible();
+  // The name carries the direction the polymerase will run.
+  await expect(primers.getByText(/lac_F EcoRI →/).first()).toBeVisible();
+  // An arrowhead, and a bump for each of the four bases that do not match.
+  expect(await page.locator('svg[aria-label="Primers"] polygon').count()).toBeGreaterThan(0);
+  expect(await page.locator('svg[aria-label="Primers"] path').count()).toBe(4);
 });

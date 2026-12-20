@@ -15,6 +15,11 @@ export interface PrimerBinding {
   overhang: number;
   /** The 5' tail, written 5' to 3' as the primer is. */
   tail: string;
+  /** Template positions where the tail lies over the template but differs. */
+  mismatchPositions: number[];
+  /** Where the part of the tail that lies against the template sits, if any. */
+  tailStart: number;
+  tailEnd: number;
 }
 
 export interface TmOptions {
@@ -129,13 +134,27 @@ export function findBindings(s: DnaSequence, primers: Primer[], minMatch = 14): 
  * On a linear template a tail that runs off the end does not mismatch: it simply
  * has nothing to lie against.
  */
-function compareTail(s: DnaSequence, tail: string, matchIndex: number, take: number, strand: Strand): { mismatches: number; overhang: number } {
+function compareTail(
+  s: DnaSequence,
+  tail: string,
+  matchIndex: number,
+  take: number,
+  strand: Strand,
+): { mismatches: number; overhang: number; mismatchPositions: number[]; tailStart: number; tailEnd: number } {
   const n = s.seq.length;
-  if (tail.length === 0) return { mismatches: 0, overhang: 0 };
+  const bare = {
+    mismatches: 0,
+    overhang: 0,
+    mismatchPositions: [],
+    tailStart: strand === 1 ? matchIndex % n : (matchIndex + take) % n,
+    tailEnd: strand === 1 ? matchIndex % n : (matchIndex + take) % n,
+  };
+  if (tail.length === 0) return bare;
 
   // The tail lies 5' of the match, which is to the left on the forward strand and
   // to the right on the reverse strand. Read it in the same direction as the primer.
   const against: string[] = [];
+  const positions: number[] = [];
   let overhang = 0;
   for (let k = tail.length; k >= 1; k--) {
     const at = strand === 1 ? matchIndex - k : matchIndex + take + (k - 1);
@@ -143,14 +162,27 @@ function compareTail(s: DnaSequence, tail: string, matchIndex: number, take: num
       overhang += 1;
       continue;
     }
-    const base = s.seq[((at % n) + n) % n] as string;
+    const position = ((at % n) + n) % n;
+    const base = s.seq[position] as string;
     against.push(strand === 1 ? base : complementBase(base));
+    positions.push(position);
   }
 
   const comparable = tail.slice(overhang);
   let mismatches = 0;
-  for (let k = 0; k < comparable.length; k++) if (comparable[k] !== against[k]) mismatches += 1;
-  return { mismatches, overhang };
+  const mismatchPositions: number[] = [];
+  for (let k = 0; k < comparable.length; k++) {
+    if (comparable[k] === against[k]) continue;
+    mismatches += 1;
+    const at = positions[k];
+    if (at !== undefined) mismatchPositions.push(at);
+  }
+
+  // Where the comparable part of the tail lies on the template, as a span.
+  const lying = comparable.length;
+  const tailStart = strand === 1 ? ((matchIndex - lying) % n + n) % n : (matchIndex + take) % n;
+  const tailEnd = strand === 1 ? matchIndex % n : (matchIndex + take + lying) % n;
+  return { mismatches, overhang, mismatchPositions, tailStart, tailEnd };
 }
 
 const COMPLEMENT_BASE: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G', N: 'N' };
