@@ -115,6 +115,7 @@ export function search(items: Item[], raw: string): SearchResult {
       for (const block of item.blocks) {
         const text = block.kind === 'text'
           ? block.text
+          : block.kind === "date" ? block.date : block.kind === "image" ? block.caption
           : [block.caption, ...block.header, ...block.rows.flat()].join(' ');
         const at = text.toLowerCase().indexOf(needle);
         if (at !== -1) {

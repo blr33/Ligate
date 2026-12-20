@@ -37,3 +37,17 @@ body {
 .seq-caret {
   animation: seq-caret-blink 1.05s step-end infinite;
 }
+
+.note-text h2 { font-size: 1.55em; font-weight: 650; line-height: 1.5; }
+.note-text h3 { font-size: 1.25em; font-weight: 600; }
+.note-text ul, .note-text ol { padding-left: 2em; list-style: disc; }
+.note-text ul ul { list-style: circle; }
+.note-text ol { list-style: decimal; }
+.note-text a { color: #477ce6; text-decoration: underline; }
+.note-text blockquote { padding-left: 1em; border-left: 2px solid #8d9db4; }
+.note-text:empty::before { content: "Write your observations…"; opacity: .45; pointer-events: none; }
+
+.split-view { display:grid; height:100%; grid-template-columns: 43% minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+@container (max-width: 680px) {
+  .split-view { grid-template-columns:minmax(0,1fr); grid-template-rows:40% minmax(0,1fr); }
+}

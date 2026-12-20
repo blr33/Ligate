@@ -82,3 +82,11 @@ Ligate is an independent project. It is not affiliated with, endorsed by, or der
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Notebook files and printing
+
+Choose **Save note** (Ctrl/Cmd+S) to download an editable `.ligatenote` file. Use File → Open to restore it. Save before closing the tab or quitting. Notes are held in memory until you save. Images are embedded. Links refer to open record IDs and do not include the sequence files.
+
+**Print note** opens a preview with title, date and time, page numbers, table coordinates, images and linked record options. **Print selection** uses highlighted text within one block or the checked blocks in document order. Highlighted text takes priority. Choose **Save HTML** in the preview to make a standalone copy, or use **Print** for the system printer or PDF dialog. Pagination depends on the print engine.
+
+Use **Split** to see the map and sequence together. Ctrl/Cmd+K accepts a one-based position, an exact base string, an open filename or a command. The PCR tab in the cloning window opens the existing primer design tool. Switching methods resets the form.

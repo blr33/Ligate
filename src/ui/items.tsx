@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { NoteOutput } from './NotePrint';
+import { RichText } from './RichText';
+import { saveNote } from './noteFile';
+import { useMemo, useState, useRef, useEffect } from 'react';
 import {
   AMINO_ACIDS, composition, extinctionCoefficient, hydrophobicFraction, isoelectricPoint,
   molecularWeight, normalizeProtein, RESIDUE_CLASS_COLORS, residueCount,
@@ -328,6 +331,46 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
   onChange: (change: (n: NotebookEntry) => NotebookEntry) => void;
   onOpen: (id: string) => void;
 }) {
+  const area = useRef<HTMLDivElement>(null);
+  const [checked,setChecked] = useState<string[]>([]);
+  const [output,setOutput] = useState<{blocks:NoteBlock[]; partial:boolean; fragment?:string} | null>(null);
+  const [notice,setNotice] = useState('');
+  function preview(partial: boolean) {
+    setNotice('');
+    if (!partial) return setOutput({blocks:entry.blocks,partial});
+    const selection = window.getSelection();
+    if (selection?.rangeCount && !selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      const parent = range.commonAncestorContainer;
+      const box = (parent instanceof Element ? parent : parent.parentElement)?.closest('.note-text');
+      if (box && area.current?.contains(box)) {
+        const fragment = document.createElement('div');
+        // cloneContents omits formatting inherited from a shared ancestor.
+        let content: Node = range.cloneContents();
+        let ancestor = parent instanceof Element ? parent : parent.parentElement;
+        while (ancestor && ancestor !== box) {
+          const wrapper = ancestor.cloneNode(false);
+          wrapper.appendChild(content);
+          content = wrapper;
+          ancestor = ancestor.parentElement;
+        }
+        fragment.append(content);
+        return setOutput({blocks:[],partial,fragment:fragment.innerHTML});
+      }
+    }
+    const blocks = entry.blocks.filter(b=>checked.includes(b.id));
+    if (blocks.length) setOutput({blocks,partial});
+    else setNotice('Highlight text within one text block or check the blocks to print.');
+  }
+  useEffect(()=>{
+    function shortcut(e:KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || output) return;
+      if (e.key.toLowerCase()==='p') { e.preventDefault(); preview(e.shiftKey); }
+      if (e.key.toLowerCase()==='s' && !e.defaultPrevented) { e.preventDefault(); saveNote(entry); }
+    }
+    window.addEventListener('keydown',shortcut);
+    return ()=>window.removeEventListener('keydown',shortcut);
+  });
   const linkable = items.filter((i) => !isNotebook(i));
   const linked = entry.links
     .map((id) => linkable.find((i) => i.id === id))
@@ -382,19 +425,47 @@ export function NotebookView({ entry, items, onChange, onOpen }: {
         </select>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-current/10 px-4 py-2">
+        <button className={primaryButtonClass} onClick={()=>saveNote(entry)}>Save note</button>
+        <button className={buttonClass} onClick={()=>preview(false)}>Print note</button>
+        <button className={buttonClass} onMouseDown={e=>e.preventDefault()} onClick={()=>preview(true)}>Print selection{checked.length ? ' ('+checked.length+')' : ''}</button>
+        <span className="text-xs opacity-65">Save HTML from print preview</span>
+      </div>
+      {notice && <p role="status" className="px-4 pt-2 text-xs">{notice}</p>}
+      {output && <NoteOutput entry={{...entry,blocks:output.blocks}} links={linked.map(l=>l.name)}
+        fragment={output.fragment} partial={output.partial} close={()=>setOutput(null)}/>}
+      <div ref={area} className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {entry.blocks.map((block, index) => (
+          <div key={block.id} className="flex items-start gap-2">
+          <input type="checkbox" className="mt-2 accent-teal" aria-label={'Select block '+(index+1)}
+            checked={checked.includes(block.id)} onChange={e=>setChecked(e.target.checked ? [...checked,block.id] : checked.filter(id=>id!==block.id))}/>
           <BlockEditor
-            key={block.id}
             block={block}
             onChange={(next) => setBlocks((blocks) => blocks.map((b) => (b.id === block.id ? next : b)))}
             onRemove={entry.blocks.length > 1
-              ? () => setBlocks((blocks) => blocks.filter((b) => b.id !== block.id))
+              ? () => { setChecked(checked.filter(id=>id!==block.id)); setBlocks((blocks) => blocks.filter((b) => b.id !== block.id)); }
               : undefined}
             onMoveUp={index > 0 ? () => setBlocks((blocks) => swap(blocks, index, index - 1)) : undefined}
           />
+          </div>
         ))}
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button className={buttonClass} onClick={()=>{
+            const now = new Date();
+            addBlock({id:newBlockId(),kind:'date',date:new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)});
+          }}>Add date</button>
+          <label className={buttonClass}>Add image
+            <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{
+              const file=e.target.files?.[0];
+              e.target.value='';
+              if (!file) return;
+              if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)) return setNotice('Choose a PNG, JPEG, GIF or WebP image.');
+              const reader=new FileReader();
+              reader.onload=()=>addBlock({kind:'image',id:newBlockId(),src:String(reader.result),caption:file.name});
+              reader.onerror=()=>setNotice('Could not read image.');
+              reader.readAsDataURL(file);
+            }}/>
+          </label>
           <button className={buttonClass} onClick={() => addBlock({ id: newBlockId(), kind: 'text', text: '' })}>
             Add text
           </button>
@@ -436,19 +507,23 @@ function BlockEditor({ block, onChange, onRemove, onMoveUp }: {
   onMoveUp?: (() => void) | undefined;
 }) {
   return (
-    <div className="group relative mb-3">
-      <div className="absolute top-0 right-0 flex gap-1 opacity-0 group-hover:opacity-70">
+    <div className="group relative mb-3 min-w-0 flex-1 pr-10">
+      <div className="absolute top-0 right-0 flex gap-1 opacity-45 group-hover:opacity-100">
         {onMoveUp && <button className="px-1 text-[11px]" aria-label="Move up" onClick={onMoveUp}>↑</button>}
         {onRemove && <button className="px-1 text-[11px]" aria-label="Remove block" onClick={onRemove}>×</button>}
       </div>
-      {block.kind === 'text' ? (
-        <textarea
-          className="min-h-20 w-full resize-y bg-transparent text-[13px] leading-6 outline-none"
-          aria-label="Entry text"
-          placeholder="What you did, what you saw, and what you concluded."
-          value={block.text}
-          onChange={(e) => onChange({ ...block, text: e.target.value })}
-        />
+      {block.kind === 'date' ? (
+        <div className="border-t border-current/25 bg-current/5 p-3">
+          <input aria-label="Section date" className="rounded-full border border-current/25 px-3 py-1 text-xs" type="date"
+            value={block.date} onChange={e=>{if(e.target.value) onChange({...block,date:e.target.value});}}/>
+        </div>
+      ) : block.kind === 'image' ? (
+        <figure className="rounded border border-current/15 p-3">
+          <input className={inputClass} aria-label="Image caption" value={block.caption} onChange={e=>onChange({...block,caption:e.target.value})}/>
+          <img className="mt-2 max-h-96 max-w-full" src={block.src} alt={block.caption}/>
+        </figure>
+      ) : block.kind === 'text' ? (
+        <RichText block={block} onChange={onChange}/>
       ) : (
         <TableBlock block={block} onChange={onChange} />
       )}

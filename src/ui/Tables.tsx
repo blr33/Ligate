@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme, overhangKind } from '../core/enzymes';
 import { findBindings, meltingTemp, type PrimerBinding } from '../core/primers';
@@ -79,9 +79,17 @@ export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common &
 }
 
 export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+  const [filter,setFilter] = useState('');
+  const types = [...new Set(doc.features.map(f=>f.type))].sort();
+  const active = types.includes(filter) ? filter : '';
   if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
     <Scroll>
+      <select className="m-2 rounded border border-current/20 px-2 py-1" aria-label="Annotation type filter"
+        value={active} onChange={e=>setFilter(e.target.value)}>
+        <option value="">All annotations</option>
+        {types.map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
+      </select>
       <table className="w-full text-[12px]">
         <thead>
           <tr>
@@ -95,7 +103,7 @@ export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: 
           </tr>
         </thead>
         <tbody>
-          {doc.features.map((f) => (
+          {doc.features.filter(f=>!active || f.type===active).map((f) => (
             <tr
               key={f.id}
               className="cursor-pointer hover:bg-current/5"

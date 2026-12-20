@@ -38,6 +38,7 @@ export interface CommandContext {
     replaceSelection: () => void;
     deleteSelection: () => void;
     copyAs: (form: 'complement' | 'rna' | 'cdna') => void;
+    saveNote?: (() => void) | undefined;
     newNotebookEntry: () => void;
     translateToProtein: () => void;
     openFile: () => void;
@@ -97,7 +98,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'file.import', label: 'Import Sequences…', run: a.importSequences },
         { id: 'file.duplicate', label: 'Duplicate', run: a.duplicateItem, enabled: doc },
         { id: 'file.close', label: 'Close Tab', shortcut: 'Mod+W', run: a.closeTab, enabled: doc, separatorBefore: true },
-        { id: 'file.save', label: 'Save', shortcut: 'Mod+S', enabled: false },
+        { id: 'file.save', label: 'Save', shortcut: 'Mod+S', enabled: !!a.saveNote, run: a.saveNote },
         { id: 'file.exportFasta', label: 'Export as FASTA…', run: a.exportFasta, enabled: doc, separatorBefore: true },
         { id: 'file.exportGenBank', label: 'Export as GenBank…', run: a.exportGenBank, enabled: doc },
       ],
@@ -124,6 +125,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'view.sequence', label: 'Sequence Map', shortcut: 'Mod+1', run: () => a.setView('sequence'), checked: ctx.view === 'sequence' },
         { id: 'view.linear', label: 'Linear Map', shortcut: 'Mod+2', run: () => a.setView('linear'), checked: ctx.view === 'linear' },
         { id: 'view.map', label: 'Plasmid', shortcut: 'Mod+3', run: () => a.setView('map'), checked: ctx.view === 'map' },
+        { id: 'view.split', label: 'Split View', run: () => a.setView('split'), checked: ctx.view === 'split', enabled: doc },
         { id: 'view.features', label: 'Annotations Panel', shortcut: 'Mod+4', run: () => a.setPanel('features'), checked: ctx.panel === 'features', separatorBefore: true },
         { id: 'view.primers', label: 'Primers Panel', shortcut: 'Mod+5', run: () => a.setPanel('primers'), checked: ctx.panel === 'primers' },
         { id: 'view.enzymes', label: 'Enzymes Panel', shortcut: 'Mod+6', run: () => a.setPanel('enzymes'), checked: ctx.panel === 'enzymes' },

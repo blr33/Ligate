@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useLayoutEffect, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme } from '../core/enzymes';
 import type { DnaSequence, Feature } from '../core/types';
@@ -56,13 +56,22 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
     [visibleSites, n],
   );
 
+  // Measure the labels as drawn, including the outward-facing text anchors.
+  const [padding, setPadding] = useState(100);
+  const svg = useRef<SVGSVGElement>(null);
+  useLayoutEffect(() => {
+    if (!svg.current) return;
+    const box = svg.current.getBBox();
+    setPadding(Math.ceil(Math.max(0,-box.x,box.x + box.width - SIZE)) + 10);
+  },[doc,siteLabels,featureLabels]);
+
   if (n === 0) {
     return <EmptyMap name={doc.name} />;
   }
 
   return (
     <svg
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      ref={svg} viewBox={`${-padding} 0 ${SIZE + 2*padding} ${SIZE}`}
       className="h-full w-full"
       role="img"
       aria-label={`${circular ? 'Circular' : 'Linear'} map of ${doc.name}`}

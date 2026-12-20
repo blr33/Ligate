@@ -12,11 +12,11 @@ import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology }
 const MAX_FILE_CHARACTERS = 50_000_000;
 
 /** The main area of the window: one of these at a time. */
-export type ViewTab = 'sequence' | 'linear' | 'map' | 'protein' | 'composition' | 'entry';
+export type ViewTab = 'sequence' | 'linear' | 'map' | 'split' | 'protein' | 'composition' | 'entry';
 
 /** Which views each kind of item offers, in the order they are shown. */
 export const VIEWS_BY_KIND = {
-  dna: ['sequence', 'linear', 'map'],
+  dna: ['sequence', 'linear', 'map', 'split'],
   protein: ['protein', 'composition'],
   notebook: ['entry'],
 } as const satisfies Record<string, readonly ViewTab[]>;

@@ -80,7 +80,9 @@ export interface ProteinSequence {
 
 /** One block of a notebook entry: a run of text, or a table of results. */
 export type NoteBlock =
-  | { id: string; kind: 'text'; text: string }
+  | { id: string; kind: 'text'; text: string; html?: string }
+  | { id: string; kind: 'date'; date: string }
+  | { id: string; kind: 'image'; src: string; caption: string }
   | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][] };
 
 /** A notebook entry: dated text and tables, with the items it refers to. */

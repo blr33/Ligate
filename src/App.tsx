@@ -1,3 +1,5 @@
+import { readNote, saveNote } from './ui/noteFile';
+import { DialogNavigation } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
@@ -43,6 +45,7 @@ const VIEW_LABELS: Record<ViewTab, string> = {
   sequence: 'Sequence map',
   linear: 'Linear map',
   map: 'Plasmid',
+  split: 'Split',
   protein: 'Protein',
   composition: 'Composition',
   entry: 'Entry',
@@ -64,7 +67,19 @@ export default function App() {
   const note = store.activeNote();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [filter, setFilter] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 960);
+  useEffect(() => {
+    const narrow = matchMedia('(max-width: 959px)');
+    const collapse = () => {
+      if (narrow.matches) {
+        setSidebarOpen(false);
+        useStore.getState().setPanel(null);
+      }
+    };
+    collapse();
+    narrow.addEventListener('change',collapse);
+    return () => narrow.removeEventListener('change',collapse);
+  },[]);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Which way the primer being created points. */
   const [primerStrand, setPrimerStrand] = useState<Strand>(1);
@@ -80,15 +95,25 @@ export default function App() {
 
   /** Open sequence files of any format Ligate reads, and say what happened. */
   const openFiles = useCallback(async (files: File[]) => {
-    let opened = 0;
+    let opened = 0, openedNotes = 0;
     const problems: string[] = [];
     for (const file of files) {
+      if (/\.ligatenote$/i.test(file.name)) {
+        try {
+          const saved = readNote(await file.text());
+          const fresh = store.createNote(saved.name);
+          store.updateNote(fresh.id, () => ({...saved,id:fresh.id}));
+          openedNotes++;
+        } catch { problems.push('Could not open note '+file.name); }
+        continue;
+      }
       const result = await importFile(file.name, new Uint8Array(await file.arrayBuffer()));
       opened += store.addImported(result.dna, result.proteins);
       problems.push(...result.problems);
     }
     const parts: string[] = [];
     if (opened > 0) parts.push(`Opened ${opened} sequence${opened === 1 ? '' : 's'}.`);
+    if (openedNotes) parts.push(`Opened ${openedNotes} note${openedNotes === 1 ? "" : "s"}.`);
     if (problems.length > 0) parts.push(problems.slice(0, 2).join(' ') + (problems.length > 2 ? ` (${problems.length - 2} more not shown.)` : ''));
     store.say(parts.join(' ') || 'Nothing to open.');
   }, [store]);
@@ -184,6 +209,7 @@ export default function App() {
           replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
           deleteSelection: () => askBeforeDeleting('backward'),
           copyAs: (form) => copy(selectedText === '' ? '' : asForm(selectedText, form), SEQUENCE_FORM_LABELS[form].toLowerCase()),
+          saveNote: note ? () => saveNote(note) : undefined,
           newNotebookEntry: () => store.createNote('Untitled entry'),
           translateToProtein: () => setDialog('translate'),
           openFile: () => fileInput.current?.click(),
@@ -232,6 +258,7 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       // The sequence editor's hidden text box keeps the menu shortcuts; it
       // handles copy, cut, paste and select-all itself.
+      if (e.defaultPrevented || target?.isContentEditable) return;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.dataset['seqEditor']) return;
       for (const menu of menus) {
         for (const item of menu.items) {
@@ -330,7 +357,7 @@ export default function App() {
         )}
 
         {sidebarOpen && (
-          <aside className="flex w-64 shrink-0 flex-col border-r border-current/10">
+          <aside className="flex w-64 shrink-0 flex-col max-[960px]:absolute max-[960px]:left-12 max-[960px]:z-40 max-[960px]:h-[85vh] bg-white dark:bg-navy-700 border-r border-current/10">
             <div className="flex items-center gap-1 px-2 pt-2">
               <input
                 className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
@@ -369,7 +396,7 @@ export default function App() {
           </aside>
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <nav className="flex items-center gap-5 border-b border-current/10 px-4" aria-label="Views">
             {viewTabs.map((tab) => (
               <button
@@ -388,8 +415,14 @@ export default function App() {
           </nav>
 
           {doc && (
-            <div className="flex items-center gap-2 border-b border-current/10 px-4 py-1.5 text-[12px]">
-              <span className="opacity-55">{itemTypeLabel(doc)}</span>
+            <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-current/10 px-4 py-1.5 text-[12px]">
+          {selectedText ? <div className="flex shrink-0 items-center gap-2 text-xs">
+            <span>{formatBases(selectedText.length)} bp</span>
+            <button className={toolbarButton} onClick={()=>copy(selectedText,'selection')}>Copy</button>
+            <button className={toolbarButton} onClick={()=>copy(reverseComplement(selectedText),'reverse complement')}>Copy reverse complement</button>
+            <button className={toolbarButton} onClick={()=>setDialog('feature')}>Annotate</button>
+          </div> : <span className="opacity-55">{itemTypeLabel(doc)}</span>}
+
               <div className="ml-auto flex items-center gap-1.5">
                 <button className={toolbarButton} onClick={() => setDialog('new')}>Create</button>
                 <button className={toolbarButton} onClick={() => store.duplicateActive()}>Duplicate</button>
@@ -415,8 +448,8 @@ export default function App() {
             />
           )}
 
-          <div className="flex min-h-0 flex-1">
-            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div className="relative flex min-h-0 flex-1">
+            <div className="@container min-h-0 min-w-0 flex-1 overflow-hidden">
               {item ? (
                 <Body
                   item={item}
@@ -457,7 +490,7 @@ export default function App() {
         ref={fileInput}
         type="file"
         multiple
-        accept={OPENABLE_EXTENSIONS.join(',')}
+        accept={[...OPENABLE_EXTENSIONS,'.ligatenote'].join(',')}
         className="hidden"
         onChange={async (e) => {
           const files = [...(e.target.files ?? [])];
@@ -504,6 +537,12 @@ export default function App() {
           onAdd={(name, sequence) => store.addPrimer({ name, sequence })}
         />
       )}
+      <DialogNavigation.Provider value={doc && ['design','clone','gibson','goldenGate'].includes(dialog ?? '') ?
+        <nav aria-label="Cloning methods" className="flex gap-2 border-b border-current/10 px-4 pt-2">
+          {([['gibson','Gibson'],['goldenGate','Golden Gate'],['clone','Restriction'],['design','PCR']] as const).map(([id,name]) =>
+            <button key={id} aria-pressed={dialog===id} onClick={()=>setDialog(id)}
+              className="border-b-2 border-transparent px-2 py-2 text-xs aria-pressed:border-teal">{name}</button>)}
+        </nav> : null}>
       {dialog === 'design' && doc && (
         <DesignPrimersDialog
           doc={doc}
@@ -581,7 +620,7 @@ export default function App() {
         />
       )}
       {(dialog === 'gibson' || dialog === 'goldenGate') && (
-        <AssemblyDialog
+        <AssemblyDialog key={dialog}
           documents={store.documents}
           mode={dialog === 'gibson' ? 'gibson' : 'goldenGate'}
           onClose={() => setDialog(null)}
@@ -718,6 +757,7 @@ export default function App() {
           }}
         />
       )}
+      </DialogNavigation.Provider>
     </div>
   );
 }
@@ -734,7 +774,7 @@ function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
 
   if (isNotebook(item)) {
     return (
-      <NotebookView
+      <NotebookView key={item.id}
         entry={item}
         items={store.items()}
         onChange={(change) => store.updateNote(item.id, change)}
@@ -768,7 +808,11 @@ function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
         />
       );
     case 'sequence':
+    case 'split':
       return (
+        <div className={store.view === 'split' ? 'split-view' : 'h-full'}>
+          {store.view === 'split' && <PlasmidMap doc={doc} cutSites={cutSites}
+            onlyUniqueCutters={store.onlyUniqueCutters} selection={store.selection} onSelect={store.select}/>}
         <SequenceView
           doc={doc}
           cutSites={cutSites}
@@ -784,6 +828,7 @@ function Body({ item, onCreateAnnotation, onCreatePrimer, onType, onDelete }: {
           onCreatePrimer={onCreatePrimer}
           onMessage={store.say}
         />
+        </div>
       );
     default:
       return null;
@@ -801,7 +846,7 @@ function TabStrip() {
   const open: Item[] = store.items();
   if (open.length === 0) return null;
   return (
-    <div className="flex items-end gap-0.5 border-b border-current/10 bg-current/3 px-2 pt-1">
+    <div className="flex shrink-0 items-end gap-0.5 overflow-x-auto whitespace-nowrap border-b border-current/10 bg-current/3 px-2 pt-1">
       {open.map((d) => (
         <div
           key={d.id}
@@ -917,7 +962,7 @@ function SidePanel({
   return (
     <aside className="flex shrink-0">
       {open && (
-        <div className="flex w-[420px] min-w-0 flex-col border-l border-current/10 text-[12px]" aria-label={`${PANEL_LABELS[open]} panel`}>
+        <div className="flex w-[420px] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-12 max-[1100px]:z-30 max-[1100px]:max-w-[calc(100%-48px)] bg-white dark:bg-navy-700 min-w-0 flex-col border-l border-current/10 text-[12px]" aria-label={`${PANEL_LABELS[open]} panel`}>
           <header className="flex items-center gap-2 border-b border-current/10 px-3 py-2">
             <h2 className="text-[11px] font-medium uppercase tracking-[0.09em] opacity-70">{PANEL_LABELS[open]}</h2>
             <div className="ml-auto flex items-center gap-1.5">
