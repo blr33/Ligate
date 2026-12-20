@@ -50,3 +50,52 @@ test('project creation, nested folders and file menu actions persist on disk',as
   });
   expect(result).toEqual({different:true,format:'ligate.record',version:1,old:false});
 });
+
+test('reconnect a moved folder and renamed file by ID, keeping the new path and original content',async({page})=>{
+  await page.goto('/');
+  await page.evaluate(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:()=>navigator.storage.getDirectory()});});
+  const folder=page.getByLabel('Set project folder');
+  await folder.click();
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  const original=await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const old=await root.getDirectoryHandle('Example project');
+    const text=await (await (await old.getFileHandle('pDemo.ligate')).getFile()).text();
+    const dest=await root.getDirectoryHandle('Renamed',{create:true});
+    const out=await (await dest.getFileHandle('My record.ligate',{create:true})).createWritable();
+    await out.write(text);await out.close();
+    await old.removeEntry('pDemo.ligate');
+    await root.removeEntry('Example project');
+    const index=JSON.parse(await (await (await root.getFileHandle('Ligate.project.json')).getFile()).text());
+    return {text,folder:index.folders[0].id};
+  });
+  const dialog=page.waitForEvent('dialog');
+  const opening=folder.click();
+  const prompt=await dialog;
+  await prompt.accept();
+  await opening;
+  expect(prompt.message()).toContain('1 moved');
+  await expect(page.getByText('Renamed',{exact:true})).toBeVisible();
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  const result=await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const index=JSON.parse(await (await (await root.getFileHandle('Ligate.project.json')).getFile()).text());
+    const d=await root.getDirectoryHandle('Renamed');
+    return {folder:index.folders[0].id,path:index.records[0].path,
+      text:await (await (await d.getFileHandle('My record.ligate')).getFile()).text(),
+      recreated:await root.getDirectoryHandle('Example project').then(()=>true,()=>false)};
+  });
+  expect(result).toEqual({...original,path:'Renamed/My record.ligate',recreated:false});
+});
+
+test('do not initialize an unrelated directory',async({page})=>{
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory();
+    await root.getFileHandle('unrelated.txt',{create:true});
+    Object.defineProperty(window,'showDirectoryPicker',{value:()=>root});
+  });
+  await page.getByLabel('Set project folder').click();
+  await expect(page.getByRole('alert')).toContainText('Choose an empty folder');
+  expect(await page.evaluate(async()=> (await navigator.storage.getDirectory()).getFileHandle('Ligate.project.json').then(()=>true,()=>false))).toBe(false);
+});

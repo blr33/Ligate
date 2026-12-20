@@ -98,6 +98,26 @@ fn operate(root:&Path, relative:&str, action:&str, text:Option<String>, expected
 }
 
 #[tauri::command]
+fn project_entries(roots:tauri::State<'_,Roots>, root:String, path:String)
+    -> Result<Vec<(String,bool)>,String> {
+    let directory=PathBuf::from(root);
+    if !roots.0.lock().map_err(|_| "Folder unavailable")?.contains(&directory) {
+        return Err("Choose a project folder first".into());
+    }
+    let dir=if path.is_empty() { directory } else {
+        within(&directory,&path).map_err(|e|e.to_string())?
+    };
+    let mut entries=Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e|e.to_string())? {
+        let entry=entry.map_err(|e|e.to_string())?;
+        let kind=entry.file_type().map_err(|e|e.to_string())?;
+        if kind.is_symlink() { continue; }
+        entries.push((entry.file_name().to_string_lossy().into_owned(),kind.is_dir()));
+    }
+    Ok(entries)
+}
+
+#[tauri::command]
 fn project_file(roots:tauri::State<'_,Roots>, root:String, action:String, path:String,
     text:Option<String>, expected:Option<String>) -> Result<Option<String>,String> {
     let allowed=roots.0.lock().map_err(|_| "Folder unavailable")?;
@@ -111,7 +131,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Roots::default())
-        .invoke_handler(tauri::generate_handler![choose_project,project_file])
+        .invoke_handler(tauri::generate_handler![choose_project,project_entries,project_file])
         .run(tauri::generate_context!())
         .expect("error while running Ligate");
 }
