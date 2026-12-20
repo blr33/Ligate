@@ -120,3 +120,23 @@ test('compact explorer reveals the active path and import help preserves the des
   await dialog.getByRole('button',{name:'Help',exact:true}).click();
   await expect(dialog.getByLabel('Benchling import guide')).toBeVisible();
 });
+
+test('closing File Explorer keeps the active entry and filter',async({page})=>{
+  await page.goto('/');
+  const close=page.getByRole('button',{name:'Close File Explorer'});
+  const toggle=page.getByRole('button',{name:'File Explorer',exact:true});
+  await expect(close).toBeVisible();
+  await page.keyboard.press('Control+Shift+n');
+  const text=page.getByLabel('Entry text');
+  await text.fill('Unsaved work');
+  const filter=page.getByPlaceholder('Filter workspace file names');
+  await filter.fill('pDemo');
+  await close.click();
+  await expect(close).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed','false');
+  await expect(text).toHaveText('Unsaved work');
+  await toggle.click();
+  await expect(close).toBeVisible();
+  await expect(filter).toHaveValue('pDemo');
+  await expect(text).toHaveText('Unsaved work');
+});

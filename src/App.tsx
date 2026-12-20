@@ -632,10 +632,15 @@ export default function App() {
         {sidebarOpen && !repositoryOpen && !searchOpen && (
           <aside className="flex w-64 shrink-0 flex-col max-[960px]:absolute max-[960px]:left-12 max-[960px]:z-40 max-[960px]:h-[85vh] bg-white dark:bg-navy-700 border-r border-current/10">
             <div className="border-b border-current/10 px-3 py-2 text-xs">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold">File Explorer</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="mr-auto font-semibold">File Explorer</h2>
                 <button className="text-[11px] font-medium text-emerald-700 hover:underline dark:text-teal"
                   aria-label="Set project folder" onClick={chooseFolder}>{workspacePath?'Change path':'Set path…'}</button>
+                <button aria-label="Close File Explorer"
+                  className="-my-1 -mr-1 grid size-6 place-items-center rounded text-base opacity-65 hover:bg-current/10 hover:opacity-100"
+                  onClick={()=>store.setDisplay({sidebarOpen:false})}>
+                  ×
+                </button>
               </div>
               <div title={workspacePath||'Choose a workspace directory to save on disk'} className="mt-1 truncate text-[11px] opacity-65">
                 {workspacePath?'Workspace · '+workspacePath:'Browser storage · No folder selected'}
