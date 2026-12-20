@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
 import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
 import { restrictionClone } from '../core/cloning';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
+import {
+  type AlignColumn, alignRead, coverageOf, describeAlignment, parseRead,
+  type ReadAlignment, type SangerRead,
+} from '../core/sanger';
 import { subsequence } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
 import type { Selection } from '../state/store';
@@ -761,6 +765,297 @@ export function RestrictionCloneDialog({ documents, activeId, onDone, onClose }:
         <p className="mt-3 text-coral">Open a second sequence to use as the insert.</p>
       )}
       {error && <p className="mt-3 text-coral">{error}</p>}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Sanger sequencing reads
+ * ------------------------------------------------------------------ */
+
+const BASE_COLORS: Record<string, string> = { A: '#22c3a6', C: '#4fa3f7', G: '#f0a500', T: '#ff6b57' };
+
+/**
+ * The four dye traces around one base of a read, which is how a questionable
+ * base call is judged: a clean single peak is believable, two peaks under one
+ * another are not.
+ */
+function Chromatogram({ read, centre, span = 12 }: { read: SangerRead; centre: number; span?: number }) {
+  const traces = read.traces;
+  const peaks = read.peaks;
+  if (!traces || !peaks || peaks.length === 0) return null;
+
+  const first = Math.max(0, centre - span);
+  const last = Math.min(peaks.length - 1, centre + span);
+  const from = Math.max(0, (peaks[first] as number) - 6);
+  const to = Math.min(Math.max(traces.A.length, traces.C.length, traces.G.length, traces.T.length), (peaks[last] as number) + 6);
+  if (to <= from) return null;
+
+  const width = 560;
+  const height = 110;
+  const baseline = height - 16;
+  let tallest = 1;
+  for (const channel of [traces.A, traces.C, traces.G, traces.T]) {
+    for (let i = from; i < to; i++) tallest = Math.max(tallest, channel[i] ?? 0);
+  }
+  const x = (i: number) => ((i - from) / (to - from)) * width;
+  const y = (value: number) => baseline - (value / tallest) * (baseline - 6);
+  const path = (channel: number[]) => {
+    let d = '';
+    for (let i = from; i < to; i++) d += `${d === '' ? 'M' : 'L'}${x(i).toFixed(1)},${y(channel[i] ?? 0).toFixed(1)}`;
+    return d;
+  };
+
+  return (
+    <svg width={width} height={height} role="img" aria-label="Chromatogram" className="max-w-full">
+      {(['A', 'C', 'G', 'T'] as const).map((base) => (
+        <path key={base} d={path(traces[base])} fill="none" stroke={BASE_COLORS[base]} strokeWidth={1.2} opacity={0.9} />
+      ))}
+      {Array.from({ length: last - first + 1 }, (_, k) => first + k).map((i) => {
+        const base = read.seq[i] ?? 'N';
+        const at = x(peaks[i] as number);
+        const here = i === centre;
+        return (
+          <g key={i}>
+            {here && <rect x={at - 5} y={0} width={10} height={baseline} fill="currentColor" opacity={0.12} />}
+            <text
+              x={at}
+              y={height - 3}
+              textAnchor="middle"
+              fontSize="10"
+              fontWeight={here ? 700 : 400}
+              fill={BASE_COLORS[base] ?? 'currentColor'}
+            >
+              {base}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Three lines of the alignment: plasmid, matches, read. */
+function AlignmentStrip({ columns, centre, span = 30 }: { columns: AlignColumn[]; centre: number; span?: number }) {
+  const from = Math.max(0, centre - span);
+  const to = Math.min(columns.length, centre + span + 1);
+  const window = columns.slice(from, to);
+  const top = window.map((c) => c.templateBase).join('');
+  const middle = window.map((c) => (c.templateBase === c.readBase ? '|' : ' ')).join('');
+  const bottom = window.map((c) => c.readBase).join('');
+  const first = window.find((c) => c.position !== null);
+  return (
+    <pre className="mt-2 overflow-x-auto rounded bg-current/5 p-2 font-mono text-[11px] leading-[1.35]">
+      {`plasmid ${first ? String(first.position! + 1).padStart(7) : '       '} ${top}\n`}
+      {`${' '.repeat(16)}${middle}\n`}
+      {`read    ${' '.repeat(7)} ${bottom}`}
+    </pre>
+  );
+}
+
+export function SangerDialog({ doc, onSelect, onClose }: {
+  doc: DnaSequence;
+  onSelect: (selection: Selection) => void;
+  onClose: () => void;
+}) {
+  const [reads, setReads] = useState<SangerRead[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [activeRead, setActiveRead] = useState<string | undefined>(undefined);
+  const [activeColumn, setActiveColumn] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+
+  const aligned = useMemo(
+    () => reads.map((read) => ({ read, alignment: alignRead(doc, read) })),
+    [doc, reads],
+  );
+  const placed = aligned.filter((r) => r.alignment).map((r) => r.alignment as ReadAlignment);
+  const coverage = useMemo(() => coverageOf(doc, placed), [doc, placed]);
+  const current = aligned.find((r) => r.read.id === activeRead) ?? aligned.find((r) => r.alignment);
+
+  const coverageSentence = [
+    `These reads account for ${formatBases(coverage.covered)} of ${formatBases(doc.seq.length)} bases`,
+    ` (${(coverage.fraction * 100).toFixed(0)}%), `,
+    coverage.bothStrands === 0 ? 'none of it read on both strands.' : `${formatBases(coverage.bothStrands)} of it read on both strands.`,
+    coverage.gaps.length > 0 && coverage.gaps.length <= 6
+      ? ` Not covered: ${coverage.gaps.map((g) => `${g.start + 1}\u2013${g.end}`).join(', ')}.`
+      : '',
+  ].join('');
+
+  const load = async (files: File[]) => {
+    const added: SangerRead[] = [];
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        added.push(parseRead(new Uint8Array(await file.arrayBuffer()), file.name));
+      } catch (error) {
+        failed.push(`${file.name}: ${error instanceof Error ? error.message : 'could not be read'}`);
+      }
+    }
+    setReads((previous) => [...previous, ...added]);
+    setProblems(failed);
+    if (added[0]) setActiveRead(added[0].id);
+    setActiveColumn(0);
+  };
+
+  return (
+    <Modal
+      title="Sequencing reads"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={() => { setReads([]); setProblems([]); }} disabled={reads.length === 0}>
+            Clear
+          </button>
+          <button className={primaryButtonClass} onClick={onClose}>Close</button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        Add the Sanger files from your sequencing run. Each read is trimmed at both ends, placed on
+        {` ${doc.name}`} whichever strand it came from, and compared base by base.
+      </p>
+
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept=".ab1,.abi,.fa,.fasta,.seq,.txt"
+        className="hidden"
+        onChange={(e) => { void load([...(e.target.files ?? [])]); e.target.value = ''; }}
+      />
+      <button className={buttonClass} onClick={() => input.current?.click()}>Add read files…</button>
+
+      {problems.length > 0 && (
+        <ul className="mt-3 text-amber">
+          {problems.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+
+      {reads.length > 0 && (
+        <>
+          <table className="mt-3 w-full border-collapse text-left">
+            <thead className="opacity-65">
+              <tr>
+                <th className="py-1 pr-3 font-medium">Read</th>
+                <th className="py-1 pr-3 font-medium">Strand</th>
+                <th className="py-1 pr-3 font-medium">On the plasmid</th>
+                <th className="py-1 pr-3 font-medium">Identity</th>
+                <th className="py-1 font-medium">Differences</th>
+              </tr>
+            </thead>
+            <tbody>
+              {aligned.map(({ read, alignment }) => {
+                const changes = alignment?.differences.filter((d) => !d.lowQuality).length ?? 0;
+                const doubtful = (alignment?.differences.length ?? 0) - changes;
+                return (
+                  <tr
+                    key={read.id}
+                    className={`cursor-pointer border-t border-current/10 ${read.id === current?.read.id ? 'bg-current/5' : ''}`}
+                    onClick={() => { setActiveRead(read.id); setActiveColumn(0); }}
+                  >
+                    <td className="py-1 pr-3">{read.name}</td>
+                    {alignment ? (
+                      <>
+                        <td className="py-1 pr-3">{alignment.strand === 1 ? 'top' : 'bottom'}</td>
+                        <td className="py-1 pr-3 tabular-nums">
+                          <button
+                            className="underline decoration-dotted"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelect({ start: alignment.start, end: alignment.end, strand: alignment.strand });
+                            }}
+                          >
+                            {`${alignment.start + 1}\u2013${alignment.end}`}
+                          </button>
+                        </td>
+                        <td className="py-1 pr-3 tabular-nums">{`${(alignment.identity * 100).toFixed(1)}%`}</td>
+                        <td className="py-1">
+                          {changes === 0 ? 'none' : changes}
+                          {doubtful > 0 ? ` (${doubtful} doubtful)` : ''}
+                        </td>
+                      </>
+                    ) : (
+                      <td className="py-1 text-amber" colSpan={4}>
+                        {`${formatBases(read.seq.length)} read, no match on ${doc.name}`}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <p className="mt-3 opacity-65">{coverageSentence}</p>
+        </>
+      )}
+
+      {current?.alignment && (
+        <div className="mt-4 border-t border-current/10 pt-3">
+          <h3 className="mb-1 font-semibold">{current.read.name}</h3>
+          <p className="opacity-65">{describeAlignment(current.alignment)}</p>
+
+          {current.alignment.differences.length === 0 ? (
+            <p className="mt-2">This read matches the plasmid exactly over the stretch it covers.</p>
+          ) : (
+            <table className="mt-2 w-full border-collapse text-left">
+              <thead className="opacity-65">
+                <tr>
+                  <th className="py-1 pr-3 font-medium">Position</th>
+                  <th className="py-1 pr-3 font-medium">Change</th>
+                  <th className="py-1 pr-3 font-medium">Quality</th>
+                  <th className="py-1 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {current.alignment.differences.slice(0, 40).map((d, i) => {
+                  const column = current.alignment
+                    ? current.alignment.columns.findIndex(
+                        (c) => c.position === d.position && c.readIndex === d.readIndex,
+                      )
+                    : -1;
+                  return (
+                    <tr key={`${d.position}-${d.readIndex}-${i}`} className="border-t border-current/10">
+                      <td className="py-1 pr-3 tabular-nums">{d.position + 1}</td>
+                      <td className="py-1 pr-3 font-mono">
+                        {d.kind === 'mismatch'
+                          ? `${d.templateBase} \u2192 ${d.readBase}`
+                          : d.kind === 'deletion'
+                            ? `${d.templateBase} missing from the read`
+                            : `${d.readBase} extra in the read`}
+                      </td>
+                      <td className="py-1 pr-3 tabular-nums">
+                        {d.quality === null ? '\u2014' : d.quality}
+                        {d.lowQuality ? ' (doubtful)' : ''}
+                      </td>
+                      <td className="py-1">
+                        <button
+                          className={buttonClass}
+                          onClick={() => {
+                            setActiveRead(current.read.id);
+                            if (column >= 0) setActiveColumn(column);
+                            onSelect({ start: d.position, end: d.position + 1, strand: 1 });
+                          }}
+                        >
+                          Look
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+
+          <AlignmentStrip columns={current.alignment.columns} centre={activeColumn} />
+          {current.read.traces && (
+            <Chromatogram
+              read={current.read}
+              centre={current.alignment.columns[activeColumn]?.readIndex ?? 0}
+            />
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

@@ -13,12 +13,13 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  GelDialog, OrfDialog, RestrictionCloneDialog,
+  GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
-type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | null;
+type DialogKind =
+  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -102,6 +103,7 @@ export default function App() {
           detectFeatures: () => setDialog('detect'),
           findOrfs: () => setDialog('orfs'),
           simulateGel: () => setDialog('gel'),
+          alignReads: () => setDialog('sanger'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -279,6 +281,9 @@ export default function App() {
       )}
       {dialog === 'gel' && doc && (
         <GelDialog doc={doc} enzymeSet={store.enzymeSet} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'sanger' && doc && (
+        <SangerDialog doc={doc} onSelect={store.select} onClose={() => setDialog(null)} />
       )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog

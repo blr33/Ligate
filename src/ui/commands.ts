@@ -49,6 +49,7 @@ export interface CommandContext {
     detectFeatures: () => void;
     findOrfs: () => void;
     simulateGel: () => void;
+    alignReads: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -174,10 +175,10 @@ export function buildMenus(ctx: CommandContext): Menu[] {
     {
       title: 'Tools',
       items: [
-        { id: 'tool.align', label: 'Align Sequences…', enabled: false },
+        { id: 'tool.align', label: 'Align Sequencing Reads…', run: a.alignReads, enabled: doc },
         { id: 'tool.orf', label: 'Find Open Reading Frames…', run: a.findOrfs, enabled: doc },
         { id: 'tool.codon', label: 'Codon Usage…', enabled: false },
-        { id: 'tool.chromatogram', label: 'Import Chromatogram…', enabled: false, separatorBefore: true },
+        { id: 'tool.chromatogram', label: 'Import Chromatogram…', run: a.alignReads, enabled: doc, separatorBefore: true },
         { id: 'tool.batch', label: 'Batch Operations…', enabled: false },
         { id: 'tool.palette', label: 'Command Palette', shortcut: 'Mod+K', run: a.openPalette, separatorBefore: true },
       ],
