@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName } from '../core/enzymes';
 import { restrictionClone } from '../core/cloning';
+import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
 import { subsequence } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
@@ -345,6 +346,125 @@ export function DetectFeaturesDialog({ doc, documents, onAdd, onClose }: {
                     </td>
                     <td className="py-1 opacity-60">
                       {h.alreadyPresent ? 'already annotated' : h.source}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function OrfDialog({ doc, onAdd, onSelect, onClose }: {
+  doc: DnaSequence;
+  onAdd: (features: Array<Omit<Feature, 'id'>>) => void;
+  onSelect: (selection: Selection) => void;
+  onClose: () => void;
+}) {
+  const [minAminoAcids, setMinAminoAcids] = useState(50);
+  const [requireStart, setRequireStart] = useState(true);
+  const orfs = useMemo(
+    () => findOrfs(doc, { minAminoAcids, requireStart }),
+    [doc, minAminoAcids, requireStart],
+  );
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const keyOf = (o: Orf) => `${o.start}:${o.end}:${o.strand}`;
+
+  const toggle = (key: string) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  return (
+    <Modal
+      title="Open reading frames"
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Close</button>
+          <button
+            className={primaryButtonClass}
+            disabled={picked.size === 0}
+            onClick={() => {
+              onAdd(
+                orfs
+                  .filter((o) => picked.has(keyOf(o)))
+                  .map((o, i) => ({
+                    name: `ORF ${i + 1}`,
+                    type: 'CDS',
+                    start: o.start,
+                    end: o.end,
+                    strand: o.strand,
+                  })),
+              );
+              onClose();
+            }}
+          >
+            {`Add ${picked.size} as feature${picked.size === 1 ? '' : 's'}`}
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3 flex items-end gap-4">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Shortest, in amino acids</span>
+          <input
+            className={inputClass}
+            type="number"
+            min={10}
+            max={1000}
+            value={minAminoAcids}
+            onChange={(e) => setMinAminoAcids(Math.max(10, Math.round(Number(e.target.value)) || 10))}
+          />
+        </label>
+        <label className="mb-2 flex items-center gap-2">
+          <input type="checkbox" checked={requireStart} onChange={() => setRequireStart((v) => !v)} />
+          <span>Must begin with ATG</span>
+        </label>
+      </div>
+
+      {orfs.length === 0 ? (
+        <p className="opacity-65">
+          {`No reading frame of ${minAminoAcids} amino acids or more${requireStart ? ' beginning with ATG' : ''}.`}
+        </p>
+      ) : (
+        <div className="max-h-72 overflow-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="opacity-65">
+                <th className="py-1 pr-2 font-normal" />
+                <th className="py-1 pr-2 font-normal">Position</th>
+                <th className="py-1 pr-2 font-normal">Strand</th>
+                <th className="py-1 pr-2 font-normal">Length</th>
+                <th className="py-1 font-normal">Protein</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orfs.map((o) => {
+                const key = keyOf(o);
+                return (
+                  <tr key={key} className="border-t border-current/10">
+                    <td className="py-1 pr-2">
+                      <input type="checkbox" checked={picked.has(key)} onChange={() => toggle(key)} />
+                    </td>
+                    <td className="py-1 pr-2 whitespace-nowrap">
+                      <button
+                        className="underline decoration-dotted underline-offset-2 hover:text-teal"
+                        onClick={() => onSelect({ start: o.start, end: o.end, strand: o.strand })}
+                      >
+                        {`${formatBases(o.start + 1)}–${formatBases(o.end)}`}
+                      </button>
+                    </td>
+                    <td className="py-1 pr-2">{o.strand === 1 ? 'forward' : 'reverse'}</td>
+                    <td className="py-1 pr-2 whitespace-nowrap">{`${formatBases(o.protein.replace('*', '').length)} aa`}</td>
+                    <td className="seq-mono py-1 text-[11px] opacity-70">
+                      {o.protein.length > 24 ? `${o.protein.slice(0, 24)}…` : o.protein}
                     </td>
                   </tr>
                 );

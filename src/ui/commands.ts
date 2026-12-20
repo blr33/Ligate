@@ -23,6 +23,7 @@ export interface CommandContext {
   view: ViewTab;
   showEnzymes: boolean;
   onlyUniqueCutters: boolean;
+  showFrames: boolean;
   theme: 'light' | 'dark';
   actions: {
     newSequence: () => void;
@@ -37,6 +38,7 @@ export interface CommandContext {
     setView: (view: ViewTab) => void;
     toggleShowEnzymes: () => void;
     toggleUniqueCutters: () => void;
+    toggleShowFrames: () => void;
     toggleTheme: () => void;
     reverseComplement: () => void;
     setOrigin: () => void;
@@ -45,6 +47,7 @@ export interface CommandContext {
     addPrimerFromSelection: () => void;
     designPrimers: () => void;
     detectFeatures: () => void;
+    findOrfs: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -103,6 +106,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'view.history', label: 'History', shortcut: 'Mod+6', run: () => a.setView('history'), checked: ctx.view === 'history' },
         { id: 'view.showEnzymes', label: 'Show Enzyme Sites', run: a.toggleShowEnzymes, checked: ctx.showEnzymes, separatorBefore: true },
         { id: 'view.uniqueOnly', label: 'Unique Cutters Only', run: a.toggleUniqueCutters, checked: ctx.onlyUniqueCutters },
+        { id: 'view.frames', label: 'Show All Reading Frames', run: a.toggleShowFrames, checked: ctx.showFrames },
         { id: 'view.zoomIn', label: 'Zoom In', shortcut: 'Mod+Plus', enabled: false, separatorBefore: true },
         { id: 'view.zoomOut', label: 'Zoom Out', shortcut: 'Mod+Minus', enabled: false },
         { id: 'view.theme', label: ctx.theme === 'light' ? 'Dark Theme' : 'Light Theme', run: a.toggleTheme, separatorBefore: true },
@@ -170,7 +174,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Tools',
       items: [
         { id: 'tool.align', label: 'Align Sequences…', enabled: false },
-        { id: 'tool.orf', label: 'Find Open Reading Frames', enabled: false },
+        { id: 'tool.orf', label: 'Find Open Reading Frames…', run: a.findOrfs, enabled: doc },
         { id: 'tool.codon', label: 'Codon Usage…', enabled: false },
         { id: 'tool.chromatogram', label: 'Import Chromatogram…', enabled: false, separatorBefore: true },
         { id: 'tool.batch', label: 'Batch Operations…', enabled: false },

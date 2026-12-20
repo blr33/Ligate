@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
 import { reverseComplement, subsequence, translate } from './core/sequence';
-import type { DnaSequence } from './core/types';
+import type { DnaSequence, Feature } from './core/types';
 import { useStore, type ViewTab } from './state/store';
 import CommandPalette from './ui/CommandPalette';
 import MenuBar from './ui/MenuBar';
@@ -13,12 +13,12 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  RestrictionCloneDialog,
+  OrfDialog, RestrictionCloneDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
-type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'enzymes' | 'clone' | null;
+type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'enzymes' | 'clone' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -76,6 +76,7 @@ export default function App() {
         view: store.view,
         showEnzymes: store.showEnzymes,
         onlyUniqueCutters: store.onlyUniqueCutters,
+        showFrames: store.showFrames,
         theme: store.theme,
         actions: {
           newSequence: () => store.openDocument({ ...emptySequence('Untitled'), id: newId('seq') }),
@@ -90,6 +91,7 @@ export default function App() {
           setView: store.setView,
           toggleShowEnzymes: store.toggleShowEnzymes,
           toggleUniqueCutters: store.toggleUniqueCutters,
+          toggleShowFrames: store.toggleShowFrames,
           toggleTheme: store.toggleTheme,
           reverseComplement: store.reverseComplementActive,
           setOrigin: store.setOriginHere,
@@ -98,6 +100,7 @@ export default function App() {
           addPrimerFromSelection: () => setDialog('primer'),
           designPrimers: () => setDialog('design'),
           detectFeatures: () => setDialog('detect'),
+          findOrfs: () => setDialog('orfs'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -261,6 +264,18 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'orfs' && doc && (
+        <OrfDialog
+          doc={doc}
+          onClose={() => setDialog(null)}
+          onSelect={store.select}
+          onAdd={(features: Array<Omit<Feature, 'id'>>) => {
+            for (const f of features) store.addFeature(f);
+            store.setView('features');
+            store.say(`Added ${features.length} reading frame${features.length === 1 ? '' : 's'} as features.`);
+          }}
+        />
+      )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog
           current={store.enzymeSet}
@@ -310,6 +325,7 @@ function Body({ doc, onDesignPrimers }: { doc: DnaSequence; onDesignPrimers: () 
           selection={store.selection}
           onSelect={store.select}
           showTranslation
+          showFrames={store.showFrames}
         />
       );
     case 'enzymes':

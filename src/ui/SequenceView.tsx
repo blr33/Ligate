@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
+import { frameRow } from '../core/orf';
 import { findBindings } from '../core/primers';
 import { complement, reverseComplement, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
@@ -13,14 +14,17 @@ interface Props {
   selection: Selection | null;
   onSelect: (selection: Selection | null) => void;
   showTranslation: boolean;
+  /** Show all three reading frames of both strands, as well as the features' own. */
+  showFrames?: boolean;
 }
 
 /** Bases per line never drops below this, however narrow the window. */
 const MIN_PER_LINE = 30;
 /** The left gutter holding base numbers, in characters. */
 const GUTTER = 8;
+const FRAMES = [0, 1, 2] as const;
 
-export default function SequenceView({ doc, cutSites, selection, onSelect, showTranslation }: Props) {
+export default function SequenceView({ doc, cutSites, selection, onSelect, showTranslation, showFrames = false }: Props) {
   const [anchor, setAnchor] = useState<number | null>(null);
   const dragging = useRef(false);
   const { ref, perLine } = useBasesPerLine();
@@ -72,7 +76,7 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
       {lines.map((start) => {
         const width = Math.min(perLine, doc.seq.length - start);
         const chunk = doc.seq.slice(start, start + width);
-        const translations = showTranslation ? translationRows(doc, start, width) : [];
+        const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
         return (
           <div key={start} className="mb-4">
             <div className="flex">
@@ -105,6 +109,22 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
               <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
               <span className="whitespace-pre">{complement(chunk)}</span>
             </div>
+            {showFrames && FRAMES.map((frame) => (
+              <div key={`f${frame}`} className="flex opacity-70">
+                <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+                  {`+${frame + 1}`}
+                </span>
+                <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
+              </div>
+            ))}
+            {showFrames && FRAMES.map((frame) => (
+              <div key={`r${frame}`} className="flex opacity-70">
+                <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER}ch` }}>
+                  {`-${frame + 1}`}
+                </span>
+                <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
+              </div>
+            ))}
             {translations.map((row) => (
               // The bar below names the feature, so the row itself carries only the letters.
               <div key={row.featureId} className="flex" style={{ color: row.color }} title={`Translation of ${row.name}`}>

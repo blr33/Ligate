@@ -26,6 +26,8 @@ interface AppState {
   enzymeSet: Enzyme[];
   showEnzymes: boolean;
   onlyUniqueCutters: boolean;
+  /** Show all three reading frames of both strands under the bases. */
+  showFrames: boolean;
   theme: Theme;
   paletteOpen: boolean;
   statusMessage: string | null;
@@ -47,6 +49,7 @@ interface AppState {
   setEnzymeSet: (enzymes: Enzyme[]) => void;
   toggleShowEnzymes: () => void;
   toggleUniqueCutters: () => void;
+  toggleShowFrames: () => void;
   toggleTheme: () => void;
   setPaletteOpen: (open: boolean) => void;
   say: (message: string | null) => void;
@@ -64,6 +67,7 @@ export const useStore = create<AppState>((set, get) => ({
   enzymeSet: COMMON_ENZYMES,
   showEnzymes: true,
   onlyUniqueCutters: true,
+  showFrames: false,
   theme: 'light',
   paletteOpen: false,
   statusMessage: null,
@@ -142,6 +146,7 @@ export const useStore = create<AppState>((set, get) => ({
   setEnzymeSet: (enzymes) => set({ enzymeSet: enzymes }),
   toggleShowEnzymes: () => set((s) => ({ showEnzymes: !s.showEnzymes })),
   toggleUniqueCutters: () => set((s) => ({ onlyUniqueCutters: !s.onlyUniqueCutters })),
+  toggleShowFrames: () => set((s) => ({ showFrames: !s.showFrames })),
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   say: (message) => set({ statusMessage: message }),
