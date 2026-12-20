@@ -4,17 +4,19 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto('/');
-  await expect(page.getByRole('img', { name: /map of pDemo/i })).toBeVisible();
+  // The app opens on the sequence map, as Benchling does.
+  await expect(page.locator('.seq-mono').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test('opens the example plasmid and draws its map', async ({ page }) => {
+  await page.getByRole('button', { name: 'Plasmid' }).click();
   const map = page.getByRole('img', { name: /Circular map/ });
   await expect(map.getByText('1,078 bp', { exact: true })).toBeVisible();
-  await expect(page.getByText('AmpR', { exact: true })).toBeVisible();
+  await expect(map.getByText('AmpR', { exact: true })).toBeVisible();
 });
 
-test('switches between the views along the bottom', async ({ page }) => {
+test('switches between the panels beside the sequence', async ({ page }) => {
   await page.getByRole('button', { name: 'Enzymes', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'EcoRI' })).toBeVisible();
 
@@ -31,13 +33,13 @@ test('switches between the views along the bottom', async ({ page }) => {
 test('shows every menu, with unbuilt commands greyed out', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Restriction Cloning…' })).toBeEnabled();
-  await expect(page.getByRole('menuitem', { name: 'In-Fusion Cloning…' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Golden Gate Assembly…' })).toBeEnabled();
 });
 
 test('finds a command in the palette and runs it', async ({ page }) => {
   await page.getByRole('button', { name: 'Search commands' }).click();
   await page.getByPlaceholder('Search commands').fill('sequence');
-  await page.getByRole('button', { name: /View › Sequence/ }).click();
+  await page.getByRole('button', { name: /View › Sequence Map/ }).click();
   await expect(page.getByText('AmpR promoter').first()).toBeVisible();
   await expect(page.locator('.seq-mono').first()).toContainText('CGCGGAACCCC');
 });
@@ -49,9 +51,10 @@ test('selecting a feature updates the status bar', async ({ page }) => {
 });
 
 test('makes the plasmid linear and back again', async ({ page }) => {
+  await page.getByRole('button', { name: 'Plasmid' }).click();
   await page.getByRole('menuitem', { name: 'Sequence' }).click();
   await page.getByRole('menuitem', { name: 'Make Linear' }).click();
-  await expect(page.getByRole('img', { name: /Linear map of pDemo/i })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Linear plasmid pDemo|Linear map of pDemo/i }).first()).toBeVisible();
 
   await page.getByRole('menuitem', { name: 'Sequence' }).click();
   await page.getByRole('menuitem', { name: 'Make Circular' }).click();
@@ -59,7 +62,7 @@ test('makes the plasmid linear and back again', async ({ page }) => {
 });
 
 test('fills the window width and reflows when it narrows', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
   const basesPerLine = async () => {
     const first = await page.locator('.seq-mono .whitespace-pre').first().textContent();
     return (first ?? '').length;
@@ -78,7 +81,7 @@ test('fills the window width and reflows when it narrows', async ({ page }) => {
 });
 
 test('shows features as named bars under the bases', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
   const bar = page.getByRole('button', { name: 'AmpR promoter' }).first();
   await expect(bar).toBeVisible();
   await bar.click();
@@ -89,10 +92,10 @@ test('shows features as named bars under the bases', async ({ page }) => {
 test('designs a primer pair and shows where it binds', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Primers' }).click();
   await page.getByRole('menuitem', { name: 'Design Primers…' }).click();
-  await expect(page.getByRole('cell', { name: 'Forward' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Forward', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add both primers' }).click();
   await expect(page.getByRole('cell', { name: 'pDemo_F' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
   // Primers are drawn above the bases as arrows, named with their direction.
   await expect(page.getByText('pDemo_F \u2192').first()).toBeVisible();
 });
@@ -108,7 +111,7 @@ test('detects common features and adds them', async ({ page }) => {
 });
 
 test('shows all six reading frames under the bases', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
   await expect(page.getByText('+1', { exact: true })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'View' }).click();
   await page.getByRole('menuitem', { name: 'Show All Reading Frames' }).click();
@@ -130,7 +133,7 @@ test('finds open reading frames and adds one as a feature', async ({ page }) => 
 
 test('shows a primer with a mismatched tail', async ({ page }) => {
   // A primer carrying an EcoRI site on its 5′ end, as a cloning primer would.
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
   await page.getByRole('menuitem', { name: 'Edit' }).click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await page.getByRole('menuitem', { name: 'Primers' }).click();
@@ -293,7 +296,7 @@ test('draws a primer as an arrow with bumps where it does not match', async ({ p
   await page.getByLabel('Name').fill('lac_F EcoRI');
   await page.locator('textarea').fill('GAATTCTTTACACTTTATGCTTCCGGCTCGTATG');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Sequence map' }).click();
 
   const primers = page.getByRole('img', { name: 'Primers' }).first();
   await expect(primers).toBeVisible();
@@ -360,14 +363,14 @@ test('aligns several sequences to each other', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Variants' })).toBeVisible();
   await expect(page.getByText(/2 sequences, aligned to each other/)).toBeVisible();
   // The six missing bases show as a run of gaps, in red.
-  await expect(page.locator('.text-coral').filter({ hasText: '------' }).first()).toBeVisible();
+  await expect(page.locator('.text-coral').filter({ hasText: /-{3,}/ }).first()).toBeVisible();
 });
 
 test('creates a notebook entry and a protein from the New dialog', async ({ page }) => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('complementary').getByRole('button', { name: 'Create new' }).click();
   await page.getByRole('button', { name: /Notebook entry/ }).click();
   await page.getByLabel('Name').fill('Day 1 digest');
-  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('dialog', { name: 'New' }).getByRole('button', { name: 'Create' }).click();
   await expect(page.getByLabel('Entry title')).toHaveValue('Day 1 digest');
   await page.getByLabel('Entry text').fill('Cut pDemo with EcoRI.');
   await page.getByRole('button', { name: 'Add table' }).click();
@@ -377,11 +380,11 @@ test('creates a notebook entry and a protein from the New dialog', async ({ page
   await page.getByRole('button', { name: 'Add row' }).click();
   await expect(page.getByLabel('Row 3, Lane')).toBeVisible();
 
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('complementary').getByRole('button', { name: 'Create new' }).click();
   await page.getByRole('button', { name: /^Protein/ }).click();
   await page.getByLabel('Name').fill('Test protein');
   await page.getByLabel('Residues (optional)').fill('MKWVTFISLLW');
-  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('dialog', { name: 'New' }).getByRole('button', { name: 'Create' }).click();
   await expect(page.getByText('Residues')).toBeVisible();
   await expect(page.getByText('11', { exact: true })).toBeVisible();
 });

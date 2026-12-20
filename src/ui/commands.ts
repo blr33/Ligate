@@ -1,4 +1,4 @@
-import type { ViewTab } from '../state/store';
+import type { PanelTab, ViewTab } from '../state/store';
 
 export interface Command {
   id: string;
@@ -21,6 +21,7 @@ export interface CommandContext {
   hasSelection: boolean;
   isCircular: boolean;
   view: ViewTab;
+  panel: PanelTab | null;
   showEnzymes: boolean;
   onlyUniqueCutters: boolean;
   showFrames: boolean;
@@ -44,6 +45,7 @@ export interface CommandContext {
     copyTranslation: () => void;
     selectAll: () => void;
     setView: (view: ViewTab) => void;
+    setPanel: (panel: PanelTab) => void;
     toggleShowEnzymes: () => void;
     toggleUniqueCutters: () => void;
     toggleShowFrames: () => void;
@@ -90,14 +92,10 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'file.open', label: 'Open…', shortcut: 'Mod+O', run: a.openFile },
         { id: 'file.import', label: 'Import Sequences…', run: a.importSequences },
         { id: 'file.duplicate', label: 'Duplicate', run: a.duplicateItem, enabled: doc },
-        { id: 'file.openRecent', label: 'Open Recent' },
         { id: 'file.close', label: 'Close Tab', shortcut: 'Mod+W', run: a.closeTab, enabled: doc, separatorBefore: true },
         { id: 'file.save', label: 'Save', shortcut: 'Mod+S', enabled: false },
-        { id: 'file.saveAs', label: 'Save As…', shortcut: 'Mod+Shift+S', enabled: false },
         { id: 'file.exportFasta', label: 'Export as FASTA…', run: a.exportFasta, enabled: doc, separatorBefore: true },
         { id: 'file.exportGenBank', label: 'Export as GenBank…', run: a.exportGenBank, enabled: doc },
-        { id: 'file.exportImage', label: 'Export Map as Image…', enabled: false },
-        { id: 'file.print', label: 'Print…', shortcut: 'Mod+P', enabled: false, separatorBefore: true },
       ],
     },
     {
@@ -105,7 +103,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       items: [
         { id: 'edit.undo', label: 'Undo', shortcut: 'Mod+Z', enabled: false },
         { id: 'edit.redo', label: 'Redo', shortcut: 'Mod+Shift+Z', enabled: false },
-        { id: 'edit.cut', label: 'Cut', shortcut: 'Mod+X', enabled: false, separatorBefore: true },
         { id: 'edit.copy', label: 'Copy', shortcut: 'Mod+C', run: a.copySelection, enabled: sel },
         { id: 'edit.paste', label: 'Paste Special…', shortcut: 'Mod+V', run: a.replaceSelection, enabled: doc },
         { id: 'edit.copyRevComp', label: 'Copy Reverse Complement', run: a.copyReverseComplement, enabled: sel, separatorBefore: true },
@@ -115,18 +112,19 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'edit.copyAsCdna', label: 'Copy as cDNA', run: () => a.copyAs('cdna'), enabled: sel },
         { id: 'edit.find', label: 'Find…', shortcut: 'Mod+F', enabled: false, separatorBefore: true },
         { id: 'edit.selectAll', label: 'Select All', shortcut: 'Mod+A', run: a.selectAll, enabled: doc },
-        { id: 'edit.preferences', label: 'Preferences…', shortcut: 'Mod+,', enabled: false, separatorBefore: true },
       ],
     },
     {
       title: 'View',
       items: [
-        { id: 'view.map', label: 'Map', shortcut: 'Mod+1', run: () => a.setView('map'), checked: ctx.view === 'map' },
-        { id: 'view.sequence', label: 'Sequence', shortcut: 'Mod+2', run: () => a.setView('sequence'), checked: ctx.view === 'sequence' },
-        { id: 'view.enzymes', label: 'Enzymes', shortcut: 'Mod+3', run: () => a.setView('enzymes'), checked: ctx.view === 'enzymes' },
-        { id: 'view.features', label: 'Features', shortcut: 'Mod+4', run: () => a.setView('features'), checked: ctx.view === 'features' },
-        { id: 'view.primers', label: 'Primers', shortcut: 'Mod+5', run: () => a.setView('primers'), checked: ctx.view === 'primers' },
-        { id: 'view.history', label: 'History', shortcut: 'Mod+6', run: () => a.setView('history'), checked: ctx.view === 'history' },
+        { id: 'view.sequence', label: 'Sequence Map', shortcut: 'Mod+1', run: () => a.setView('sequence'), checked: ctx.view === 'sequence' },
+        { id: 'view.linear', label: 'Linear Map', shortcut: 'Mod+2', run: () => a.setView('linear'), checked: ctx.view === 'linear' },
+        { id: 'view.map', label: 'Plasmid', shortcut: 'Mod+3', run: () => a.setView('map'), checked: ctx.view === 'map' },
+        { id: 'view.features', label: 'Features Panel', shortcut: 'Mod+4', run: () => a.setPanel('features'), checked: ctx.panel === 'features', separatorBefore: true },
+        { id: 'view.primers', label: 'Primers Panel', shortcut: 'Mod+5', run: () => a.setPanel('primers'), checked: ctx.panel === 'primers' },
+        { id: 'view.enzymes', label: 'Enzymes Panel', shortcut: 'Mod+6', run: () => a.setPanel('enzymes'), checked: ctx.panel === 'enzymes' },
+        { id: 'view.alignments', label: 'Alignments Panel', shortcut: 'Mod+7', run: () => a.setPanel('alignments'), checked: ctx.panel === 'alignments' },
+        { id: 'view.history', label: 'History Panel', shortcut: 'Mod+8', run: () => a.setPanel('history'), checked: ctx.panel === 'history' },
         { id: 'view.showEnzymes', label: 'Show Enzyme Sites', run: a.toggleShowEnzymes, checked: ctx.showEnzymes, separatorBefore: true },
         { id: 'view.uniqueOnly', label: 'Unique Cutters Only', run: a.toggleUniqueCutters, checked: ctx.onlyUniqueCutters },
         { id: 'view.frames', label: 'Show All Reading Frames', run: a.toggleShowFrames, checked: ctx.showFrames },
@@ -146,7 +144,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'seq.replace', label: 'Replace Selection…', run: a.replaceSelection, enabled: sel },
         { id: 'seq.translate', label: 'Translate Selection', run: a.copyTranslation, enabled: sel, separatorBefore: true },
         { id: 'seq.toProtein', label: 'Translate to Protein…', run: a.translateToProtein, enabled: doc },
-        { id: 'seq.statistics', label: 'Sequence Statistics', enabled: false },
       ],
     },
     {
@@ -155,8 +152,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'enz.chooseSet', label: 'Choose Enzyme Set…', run: a.chooseEnzymeSet, enabled: doc },
         { id: 'enz.unique', label: 'Show Unique Cutters', run: a.toggleUniqueCutters, checked: ctx.onlyUniqueCutters },
         { id: 'enz.hide', label: 'Hide All Sites', run: a.toggleShowEnzymes, checked: !ctx.showEnzymes },
-        { id: 'enz.manageLists', label: 'Manage Enzyme Lists…', enabled: false, separatorBefore: true },
-        { id: 'enz.import', label: 'Import Enzyme List…', enabled: false },
         { id: 'enz.simulateGel', label: 'Simulate Agarose Gel…', run: a.simulateGel, enabled: doc, separatorBefore: true },
       ],
     },
@@ -164,10 +159,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Features',
       items: [
         { id: 'feat.add', label: 'Add Feature from Selection…', run: a.addFeatureFromSelection, enabled: sel },
-        { id: 'feat.edit', label: 'Edit Feature…', enabled: false },
-        { id: 'feat.delete', label: 'Delete Feature', enabled: false },
         { id: 'feat.detectCommon', label: 'Detect Common Features…', run: a.detectFeatures, enabled: doc, separatorBefore: true },
-        { id: 'feat.importSet', label: 'Import Feature Set…', enabled: false, separatorBefore: true },
       ],
     },
     {
@@ -176,9 +168,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'prim.add', label: 'Add Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
         { id: 'prim.design', label: 'Design Primers…', run: a.designPrimers, enabled: doc },
         { id: 'prim.wizard', label: 'Primer Wizard…', run: a.primerWizard, enabled: doc },
-        { id: 'prim.delete', label: 'Delete Primer', enabled: false },
-        { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setView('primers'), enabled: doc, separatorBefore: true },
-        { id: 'prim.tmSettings', label: 'Melting Temperature Settings…', enabled: false },
+        { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setPanel('primers'), enabled: doc, separatorBefore: true },
         { id: 'prim.repository', label: 'Import Primers…', run: a.importPrimers, separatorBefore: true },
         { id: 'prim.exportOrder', label: 'Export Order List…', run: a.exportPrimers },
       ],
@@ -189,11 +179,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'act.restriction', label: 'Restriction Cloning…', run: a.restrictionClone, enabled: doc },
         { id: 'act.gibson', label: 'Gibson Assembly…', run: a.gibsonAssembly, enabled: doc },
         { id: 'act.goldenGate', label: 'Golden Gate Assembly…', run: a.goldenGateAssembly, enabled: doc },
-        { id: 'act.inFusion', label: 'In-Fusion Cloning…', enabled: false },
-        { id: 'act.gateway', label: 'Gateway Cloning…', enabled: false },
-        { id: 'act.pcr', label: 'PCR…', enabled: false, separatorBefore: true },
-        { id: 'act.mutagenesis', label: 'Site-Directed Mutagenesis…', enabled: false },
-        { id: 'act.ligateEnds', label: 'Ligate Linear Ends', enabled: false, separatorBefore: true },
       ],
     },
     {
@@ -205,7 +190,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
         { id: 'tool.crispr', label: 'Design CRISPR Guides…', run: a.designGuides, enabled: doc },
         { id: 'tool.codon', label: 'Optimise Codons…', run: a.optimizeCodons, enabled: doc },
         { id: 'tool.chromatogram', label: 'Import Chromatogram…', run: a.alignReads, enabled: doc, separatorBefore: true },
-        { id: 'tool.batch', label: 'Batch Operations…', enabled: false },
         { id: 'tool.palette', label: 'Command Palette', shortcut: 'Mod+K', run: a.openPalette, separatorBefore: true },
       ],
     },
@@ -214,7 +198,6 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       items: [
         { id: 'help.docs', label: 'Documentation', enabled: false },
         { id: 'help.shortcuts', label: 'Keyboard Shortcuts', enabled: false },
-        { id: 'help.releaseNotes', label: 'Release Notes', enabled: false },
         { id: 'help.about', label: 'About Ligate', enabled: false, separatorBefore: true },
       ],
     },

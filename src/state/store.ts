@@ -11,16 +11,20 @@ import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology }
 /** Roughly 50 MB of sequence text, far beyond any ordinary plasmid file. */
 const MAX_FILE_CHARACTERS = 50_000_000;
 
-export type ViewTab =
-  | 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'alignments' | 'history'
-  | 'protein' | 'composition' | 'entry';
+/** The main area of the window: one of these at a time. */
+export type ViewTab = 'sequence' | 'linear' | 'map' | 'protein' | 'composition' | 'entry';
 
 /** Which views each kind of item offers, in the order they are shown. */
 export const VIEWS_BY_KIND = {
-  dna: ['map', 'sequence', 'enzymes', 'features', 'primers', 'alignments', 'history'],
-  protein: ['protein', 'composition', 'features', 'history'],
+  dna: ['sequence', 'linear', 'map'],
+  protein: ['protein', 'composition'],
   notebook: ['entry'],
 } as const satisfies Record<string, readonly ViewTab[]>;
+
+/** The side panel: the tables that used to be views of their own. */
+export type PanelTab = 'features' | 'primers' | 'enzymes' | 'alignments' | 'history';
+
+export const PANEL_TABS: readonly PanelTab[] = ['features', 'primers', 'enzymes', 'alignments', 'history'];
 export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
@@ -51,6 +55,8 @@ interface AppState {
   /** Show all three reading frames of both strands under the bases. */
   showFrames: boolean;
   theme: Theme;
+  /** The open side panel, or null when it is closed. */
+  panel: PanelTab | null;
   paletteOpen: boolean;
   statusMessage: string | null;
   /** The primer repository: oligos kept outside any one sequence. */
@@ -83,6 +89,7 @@ interface AppState {
   closeDocument: (id: string) => void;
   setActive: (id: string) => void;
   setView: (view: ViewTab) => void;
+  setPanel: (panel: PanelTab | null) => void;
   select: (selection: Selection | null) => void;
   update: (id: string, change: (doc: DnaSequence) => DnaSequence) => void;
   addFeature: (feature: Omit<Feature, 'id'>) => void;
@@ -127,13 +134,14 @@ export const useStore = create<AppState>((set, get) => ({
   proteins: [],
   notes: [],
   activeId: null,
-  view: 'map',
+  view: 'sequence',
   selection: null,
   enzymeSet: COMMON_ENZYMES,
   showEnzymes: true,
   onlyUniqueCutters: true,
   showFrames: false,
   theme: 'light',
+  panel: null,
   paletteOpen: false,
   statusMessage: null,
   alignments: [],
@@ -209,7 +217,7 @@ export const useStore = create<AppState>((set, get) => ({
       }],
     };
     set((s) => ({
-      documents: [...s.documents, doc], activeId: doc.id, selection: null, view: 'map',
+      documents: [...s.documents, doc], activeId: doc.id, selection: null, view: 'sequence',
       folderOf: inheritFolder(s, doc.id),
     }));
     return doc;
@@ -297,6 +305,7 @@ export const useStore = create<AppState>((set, get) => ({
       return { activeId: id, selection: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
     }),
   setView: (view) => set({ view }),
+  setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
   select: (selection) => set({ selection }),
 
   update: (id, change) =>
@@ -388,7 +397,7 @@ export const useStore = create<AppState>((set, get) => ({
     set((state) => ({
       alignments: [alignment, ...state.alignments],
       activeAlignmentId: alignment.id,
-      view: 'alignments',
+      panel: 'alignments',
     })),
 
   removeAlignment: (id) =>
