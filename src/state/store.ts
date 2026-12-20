@@ -140,7 +140,7 @@ interface AppState {
   addOligos: (primers: Primer[]) => void;
   removeOligo: (id: string) => void;
   /** Change a repository primer, and every sequence that uses it with it. */
-  updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string }) => void;
+  updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string; fields?:Record<string,string> }) => void;
   /** Put a repository primer on the sequence now open, as the same object. */
   usePrimerHere: (oligoId: string) => void;
   destinationId:string|null;

@@ -163,3 +163,9 @@ Wait for **Saved** and close Ligate before moving the workspace. Keep its index 
 - Option+C, Option+X and Option+V are sequence clipboard shortcuts. The standard Command and Ctrl shortcuts remain available.
 - Open the book icon for global and project primer repositories. See [storage details](FILE_FORMAT.md#primer-repositories).
 - **Settings → Autosave** controls the timer. With autosave off, use Save before closing. Browser-only recovery follows the same setting.
+
+### Repository spreadsheet and settings
+
+Open the book in the left rail, choose a repository, then use the diagonal arrow to expand the spreadsheet. Edit names, sequences, notes and imported columns directly. Up and Down move between rows. Paste copied cells from Excel or Google Sheets, drop a CSV or TSV, or choose **Bulk import**. Use a header with Name and Sequence. Check the preview before importing. Duplicate sequences in the chosen repository are skipped. Export CSV includes the additional columns. For an Excel workbook, copy the cells or save the sheet as CSV first.
+
+The gear opens General, Sequence, Maps, Search and Shortcuts. Dark mode, icon hover delay, copy previews, track visibility and search defaults are saved locally on this device. The linear map accepts Left and Right at overview and base resolution. Click the backbone or a gap between letters to focus it. Hold Shift to extend the selection.

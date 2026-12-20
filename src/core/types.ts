@@ -22,6 +22,8 @@ export interface Feature {
 export interface Primer {
   /** Absent for the global repository in this workspace. */
   repositoryId?:string;
+  /** Additional columns retained from the repository spreadsheet. */
+  fields?:Record<string,string>;
   /** Optional group local to this sequence. */
   pairId?:string;
   /** Document-local annotation. Edge is a 0-based boundary at the 3′ end. */

@@ -1,6 +1,8 @@
+import {usePreferences} from './Settings';
 import {useEffect,useState} from 'react';
 
 export function copied(text:string){
+  if(!usePreferences.getState().preview)return;
   window.dispatchEvent(new CustomEvent('ligate-copied',{detail:text.slice(0,24)+(text.length>24?'…':'')}));
 }
 

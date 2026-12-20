@@ -11,6 +11,7 @@ export interface OligoRow {
   name: string;
   sequence: string;
   notes?: string;
+  fields?:Record<string,string>;
 }
 
 export interface OligoTable {
@@ -124,7 +125,9 @@ export function parseOligoTable(text: string, capture?: (row: {number:number; se
     capture?.({number:i+(header?2:1), sequence, raw:rawSequence,
       extra:(header?first:fields).flatMap((label,j):[string,string][]=>j===nameAt||j===sequenceAt?[]:
         [[header&&label?label:'Column '+(j+1),fields[j]??'']])});
-    rows.push({ name, sequence, ...(notes === '' ? {} : { notes }) });
+    const extra=Object.fromEntries((header?first:fields).flatMap((label,j)=>
+      j===nameAt||j===sequenceAt||j===notesAt?[]:[[header&&label?label:'Column '+(j+1),fields[j]??'']]));
+    rows.push({ name, sequence, ...(notes === '' ? {} : { notes }),...(Object.keys(extra).length?{fields:extra}:{}) });
   });
 
   return { rows, problems, columns };
@@ -135,6 +138,7 @@ export function oligosToPrimers(rows: OligoRow[]): Primer[] {
   return rows.map((row) => ({
     id: newId('oligo'),
     name: row.name,
+    ...(row.fields?{fields:row.fields}:{}),
     sequence: row.sequence,
     ...(row.notes === undefined ? {} : { notes: row.notes }),
   }));
@@ -143,7 +147,8 @@ export function oligosToPrimers(rows: OligoRow[]): Primer[] {
 /** The repository as a table, for sending back out to a spreadsheet. */
 export function oligosToCsv(primers: Primer[]): string {
   const escape = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-  const lines = ['Name,Sequence,Notes'];
-  for (const p of primers) lines.push([p.name, p.sequence, p.notes ?? ''].map(escape).join(','));
+  const extra=[...new Set(primers.flatMap(p=>Object.keys(p.fields??{})))];
+  const lines = [['Name','Sequence','Notes',...extra].map(escape).join(',')];
+  for (const p of primers) lines.push([p.name, p.sequence, p.notes ?? '',...extra.map(k=>p.fields&&Object.hasOwn(p.fields,k)?p.fields[k]??'':'')].map(escape).join(','));
   return `${lines.join('\n')}\n`;
 }

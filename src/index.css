@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --color-navy: #16213e;
   --color-navy-700: #22305a;
@@ -11,9 +12,10 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
+:root.dark { color-scheme: dark; }
 html, body, #root { height: 100%; }
 
 body {
@@ -52,6 +54,4 @@ body {
   .split-view { grid-template-columns:minmax(0,1fr); grid-template-rows:40% minmax(0,1fr); }
 }
 
-@media (prefers-color-scheme: light) {
-  [data-selection-fill] { mix-blend-mode: multiply; }
-}
+:root:not(.dark) [data-selection-fill] { mix-blend-mode: multiply; }

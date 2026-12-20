@@ -1,3 +1,5 @@
+import {usePreferences} from './ui/Settings';
+import {IconHints} from './ui/IconHints';
 import {RepositoryContext} from './ui/RepositoryContext';
 import {CopyNotice,copied} from './ui/CopyNotice';
 import {ExplorerDialog,type ExplorerAction} from './ui/ExplorerDialogs';
@@ -43,7 +45,7 @@ import {
   ProteinView, TranslateDialog,
 } from './ui/items';
 import { cleanPastedBases, asForm, SEQUENCE_FORM_LABELS } from './core/edit';
-import { oligosToCsv, oligosToPrimers, parseOligoTable } from './core/oligos';
+import { oligosToCsv } from './core/oligos';
 import { alignReadsToTemplate } from './core/msa';
 import { isAb1, parseRead, type SangerRead } from './core/sanger';
 import { importFile, OPENABLE_EXTENSIONS } from './core/formats';
@@ -95,6 +97,7 @@ export default function App() {
   const [workspacePath,setWorkspacePath]=useState('');
   const [repositoryOpen,setRepositoryOpen]=useState(false);
   useEffect(()=>{if(store.panel==='primers')setRepositoryOpen(false);},[store.panel]);
+  const [importText,setImportText]=useState('');
   const [scope,setScope]=useState('');
   const projects=store.folders.filter(f=>f.project||store.oligos.some(p=>p.repositoryId===f.id));
   const repositoryId=projects.find(p=>p.id===scope)?.id;
@@ -303,7 +306,7 @@ export default function App() {
   // Option changes event.key on macOS. Use physical keys for these aliases.
   useEffect(()=>{
     function option(e:KeyboardEvent){
-      if(!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.isComposing||e.repeat||e.defaultPrevented)return;
+      if(!usePreferences.getState().shortcuts||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.isComposing||e.repeat||e.defaultPrevented)return;
       if(!['KeyF','KeyC','KeyX','KeyV'].includes(e.code)||document.querySelector('dialog[open],[role="dialog"]'))return;
       const target=e.target as HTMLElement;
       if(e.code==='KeyF'){
@@ -480,20 +483,14 @@ export default function App() {
       {workspacePath?<p className="opacity-60">{saved.length?'CSV updates on save. Edit here or import changes.':'CSV created when the first primer is saved.'}</p>:
         <button className="underline" onClick={chooseFolder}>Choose workspace folder for {csvPath}</button>}
     </div>
-                <PrimerLibrary
+                <PrimerLibrary key={repositoryId??'global'}
                   doc={doc}
                   oligos={saved}
                   onUse={store.usePrimerHere}
                   onChange={store.updateOligo}
                   onRemove={store.removeOligo}
-                  onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence,repositoryId }])}
-                  onImportText={(text) => {
-                    const table = parseOligoTable(text);
-                    store.addOligos(oligosToPrimers(table.rows).map(p=>({...p,repositoryId})));
-                    store.say(table.rows.length === 0
-                      ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
-                      : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
-                  }}
+                  onAdd={(name, sequence, notes) => store.addOligos([{ id: newId('oligo'), name, sequence,notes,repositoryId }])}
+                  onImportText={text=>{setImportText(text);setDialog('oligos');}}
                   onExport={()=>download(oligosToCsv(saved),'Primers.csv')}
                   onSelect={store.select}
                 />
@@ -603,6 +600,7 @@ export default function App() {
         <ProjectLocation trigger={folderTrigger} onPath={setWorkspacePath}/>
       </header>
 
+      <IconHints/>
       <CopyNotice/>
       <TabStrip />
       {launcher && <Launcher anchor={launcher} groups={creationGroups()} close={()=>setLauncher(null)}/>}
@@ -1036,11 +1034,11 @@ export default function App() {
         />
       )}
       {dialog === 'oligos' && (
-        <ImportOligosDialog
-          onClose={() => setDialog(null)}
+        <ImportOligosDialog initial={importText} existing={saved}
+          onClose={() => {setImportText('');setDialog(null);}}
           onImport={(primers) => {
             store.addOligos(primers.map(p=>({...p,repositoryId})));
-            if(store.panel!=='primers')store.setPanel('primers');
+            if(!repositoryOpen && store.panel!=='primers')store.setPanel('primers');
             store.say(`Imported ${primers.length} primer${primers.length === 1 ? '' : 's'}.`);
           }}
         />

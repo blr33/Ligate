@@ -39,7 +39,7 @@ export function useMapCaret(n:number, circular:boolean, enabled:boolean, reveal:
     e.currentTarget.ownerSVGElement?.focus({preventScroll:true});
     move(circular && !e.shiftKey ? boundary%n : boundary,e.shiftKey);
   }
-  return {click,at:enabled && !selection?cursor:null,events:{tabIndex:enabled?0:undefined,onKeyDown:key}};
+  return {click,move,at:enabled && !selection?cursor:null,events:{tabIndex:enabled?0:undefined,onKeyDown:key}};
 }
 
 export function MapBase({base,pitch,showComplement}:{base:string;pitch:number;showComplement:boolean}){

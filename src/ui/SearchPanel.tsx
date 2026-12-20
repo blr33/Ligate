@@ -1,3 +1,4 @@
+import {usePreferences} from './Settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { search, type SearchMode,type SearchHit } from '../core/search';
 import type { Item } from '../core/types';
@@ -15,8 +16,8 @@ export default function SearchPanel({ workspace,items, onOpen, onClose }: {
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [mode,setMode]=useState<SearchMode>('All');
-  const [where,setWhere]=useState('workspace');
+  const [mode,setMode]=useState<SearchMode>(()=>usePreferences.getState().search);
+  const [where,setWhere]=useState(()=>usePreferences.getState().currentFile&&useStore.getState().activeId?'current':'workspace');
   const {activeId,folders,folderOf}=useStore();
   const paths=useMemo(()=>{
     const lookup=new Map(folders.map(f=>[f.id,f]));
@@ -49,7 +50,7 @@ export default function SearchPanel({ workspace,items, onOpen, onClose }: {
     <aside className="flex w-80 shrink-0 flex-col border-r border-current/10" aria-label="Search">
       <div className="space-y-2 px-3 pt-3">
         <label className="block text-xs font-medium">Search in
-          <select value={where} className="mt-1 w-full rounded border border-current/15 bg-transparent p-1.5" onChange={e=>setWhere(e.target.value)}>
+          <select aria-label="Search in" value={where} className="mt-1 w-full rounded border border-current/15 bg-transparent p-1.5" onChange={e=>setWhere(e.target.value)}>
             <option value="workspace">Entire workspace · {workspace||'Browser storage'}</option>
             <option value="current" disabled={!current}>Current file · {current?.name??'None'}</option>
             {folders.map(f=><option key={f.id} value={f.id}>{f.project?'Project':'Folder'} · {paths.label(f.id)}</option>)}

@@ -1,3 +1,4 @@
+import {Settings} from './Settings';
 import {archiveChanged,archiveLocal,rememberLocal} from './Versions';
 import {useEffect,useRef,useState} from 'react';
 import {trackedOf,useStore,type Tracked} from '../state/store';
@@ -36,7 +37,7 @@ const describe=(error:unknown)=>error instanceof Error?error.message:String(erro
 export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLButtonElement|null>;onPath:(path:string)=>void}){
 
   const [options,setOptions]=useState(preferences);
-  const settings=useRef<HTMLDialogElement>(null);
+
   const sidebarOpen=useStore(state=>state.sidebarOpen);
   const [label,setLabel]=useState('Set project folder');
   const [status,setStatus]=useState('');
@@ -150,10 +151,7 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
   return <div className="ml-auto flex min-w-0 items-center gap-2 pr-3 text-xs">
     <button ref={trigger} hidden={sidebarOpen} className="truncate hover:underline" aria-label={sidebarOpen?undefined:'Set project folder'} title={label} disabled={busy} onClick={choose}>{label} ▾</button>
     <span role="status" className="shrink-0 opacity-70">{busy?'Opening…':status || (!options.enabled?'Autosave off':'')}</span>
-    <button aria-label="Settings" title="Settings" className="p-1 text-base" onClick={()=>settings.current?.showModal()}>⚙</button>
-    <dialog ref={settings} aria-label="Settings" className="m-auto w-80 rounded-lg bg-white p-5 text-sm text-navy shadow-xl backdrop:bg-black/25 dark:bg-navy-700 dark:text-white">
-      <div className="mb-5 flex justify-between"><h2 className="font-semibold">Settings</h2>
-        <button aria-label="Close settings" onClick={()=>settings.current?.close()}>×</button></div>
+    <Settings>
       <label className="flex justify-between">Autosave<input type="checkbox" checked={options.enabled}
         onChange={e=>configure({...options,enabled:e.target.checked})}/></label>
       <label className="my-4 flex justify-between">Save interval
@@ -162,7 +160,7 @@ export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLBu
           {[...intervals].map(([ms,label])=><option key={ms} value={ms}>{label}</option>)}
         </select></label>
       <p className="text-xs opacity-70">{options.enabled?'Save changes at this interval and when leaving the tab.':'Automatic saves and local recovery updates are off. Use Save to keep changes.'}</p>
-    </dialog>
+    </Settings>
     {error&&<div role="alert" className="fixed top-10 right-3 z-[125] max-w-md rounded bg-navy p-3 text-white shadow-lg">
       {error} <button className="underline" onClick={()=>{setError('');if(dirty.current)void save.current();}}>{dirty.current?'Retry':'Dismiss'}</button>
     </div>}

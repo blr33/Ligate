@@ -203,3 +203,23 @@ test('Option shortcuts copy, cut, paste and focus search without bypassing edit 
   await page.keyboard.press('Alt+f');
   await expect(page.getByLabel('Search everything')).toBeFocused();
 });
+
+test('linear overview and base view keep arrow-key focus at both edges',async({page})=>{
+  await page.getByRole('button',{name:'Linear map',exact:true}).click();
+  const map=page.getByRole('img',{name:/Linear map of/});
+  await map.locator('[data-linear-backbone]').click();
+  await expect(map).toBeFocused();
+  const initial=Number(await map.locator('[data-map-caret]').getAttribute('data-map-caret'));
+  await page.keyboard.press('ArrowRight');
+  await expect(map.locator('[data-map-caret]')).toHaveAttribute('data-map-caret',String(initial+1));
+  await page.getByLabel('Linear map scale').fill('6');
+  await map.locator('[data-linear-base="540"]').click({position:{x:3,y:10}});
+  await expect(map).toBeFocused();
+  for(let i=0;i<36;i++)await page.keyboard.press('ArrowLeft');
+  await expect(map.locator('[data-map-caret="503"]')).toBeInViewport();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(map.locator('[data-map-caret]')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(map.locator('[data-map-caret="504"]')).toBeInViewport();
+  await expect(map).toBeFocused();
+});

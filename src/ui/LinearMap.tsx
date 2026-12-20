@@ -53,7 +53,7 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
   const letters=pitch>=10;
   const start=Math.max(0,Math.floor((scroll-LEFT)/pitch)-2);
   const end=Math.min(n,Math.ceil((scroll+width-LEFT)/pitch)+2);
-  const caret=useMapCaret(n,false,letters,at=>{
+  const caret=useMapCaret(n,false,true,at=>{
     const el=pane.current;
     if(!el)return;
     const x=LEFT+at*pitch;
@@ -140,6 +140,13 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
             opacity={0.35}
           />
         )}
+        {!letters && <rect data-linear-backbone x={LEFT} y={AXIS_Y-12} width={TRACK} height={24}
+          fill="transparent" className="cursor-text" onClick={e=>{
+            const rect=e.currentTarget.getBoundingClientRect();
+            const at=Math.round((e.clientX-rect.left)*n/rect.width);
+            e.currentTarget.ownerSVGElement?.focus({preventScroll:true});
+            caret.move(Math.max(0,Math.min(n,at)),e.shiftKey);
+          }}/>}
         {letters && Array.from({length:Math.max(0,end-start)},(_,i)=>{
           const index=start+i;
           return <g key={index} data-linear-base={index+1} transform={`translate(${x(index+.5)} ${AXIS_Y})`}
