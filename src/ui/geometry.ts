@@ -107,3 +107,14 @@ export function layoutLabels<T>(
 export function formatBases(n: number): string {
   return n.toLocaleString('en-US');
 }
+
+/** One-based map positions, spaced to keep long labels apart. */
+export function mapTicks(n:number, target=9){
+  if(!n)return [];
+  const rough=Math.max(1,n/target);
+  const unit=10**Math.floor(Math.log10(rough));
+  const step=([1,2,5,10].find(x=>x*unit>=rough)??10)*unit;
+  const positions=[1];
+  for(let i=step;i<=n;i+=step)if(i>1 && i-1>=step*.5)positions.push(i);
+  return positions;
+}

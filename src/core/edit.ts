@@ -20,7 +20,7 @@ function moveEdge(at: number, start: number, end: number, length: number): numbe
 
 /** Replace the bases in [start, end) with `insert`, moving the features. */
 export function replaceRange(doc: DnaSequence, start: number, end: number, insert: string): DnaSequence {
-  const bases = normalizeSeq(insert);
+  const bases = doc.molecule==='rna' ? normalizeSeq(insert).replaceAll('T','U') : normalizeSeq(insert);
   const from = Math.max(0, Math.min(start, doc.seq.length));
   const to = Math.max(from, Math.min(end, doc.seq.length));
   const seq = doc.seq.slice(0, from) + bases + doc.seq.slice(to);
@@ -44,7 +44,13 @@ export function replaceRange(doc: DnaSequence, start: number, end: number, inser
       ? `Deleted bases ${from + 1}\u2013${to}.`
       : `Replaced bases ${from + 1}\u2013${to} with ${bases.length} bases.`;
 
-  return { ...doc, seq, features, history: [...doc.history, step('edited', what)] };
+  const primers=doc.primers.map(p=>{
+    if(!p.site)return p;
+    const {edge,strand}=p.site;
+    const next=edge===from && from===to && strand===-1 ? edge+bases.length : moveEdge(edge,from,to,bases.length);
+    return {...p,site:{edge:next,strand}};
+  });
+  return { ...doc, seq, features, primers, history: [...doc.history, step('edited', what)] };
 }
 
 export function insertBases(doc: DnaSequence, at: number, insert: string): DnaSequence {

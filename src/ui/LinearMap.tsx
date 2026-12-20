@@ -1,17 +1,21 @@
-import { useMemo } from 'react';
+import {useZoom} from './Zoom';
+import type { Tracks } from './Visibility';
+import { useMapDrag } from './useMapDrag';
+import { useMemo,useRef } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme } from '../core/enzymes';
-import { findBindings } from '../core/primers';
+import {displaySites} from './primerSites';
 import { featureColor, type DnaSequence, type Feature } from '../core/types';
 import type { Selection } from '../state/store';
-import { formatBases } from './geometry';
+import { formatBases,mapTicks } from './geometry';
 
 interface Props {
+  tracks: Tracks;
   doc: DnaSequence;
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
   selection: Selection | null;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => void;
 }
 
 const WIDTH = 1100;
@@ -27,8 +31,10 @@ const ROW = 20;
  * arrows below it, and primers under those. This is the view for seeing the
  * layout of a construct at a glance, without reading any bases.
  */
-export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
+export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, selection, onSelect }: Props) {
   const n = doc.seq.length;
+  const pane=useRef<HTMLDivElement>(null);
+  const {zoom,controls}=useZoom(pane,'linearZoom');
 
   const sites = useMemo(() => {
     const list = onlyUniqueCutters
@@ -38,7 +44,12 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
   }, [cutSites, onlyUniqueCutters]);
 
   const rows = useMemo(() => packRows(doc.features), [doc.features]);
-  const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
+  const bindings = useMemo(() => displaySites(doc), [doc]);
+
+  const drag = useMapDrag(n, onSelect, (x, y, initial) => {
+    if (initial && Math.abs(y - AXIS_Y) > 12) return null;
+    return (x - LEFT) / TRACK;
+  });
 
   if (n === 0) {
     return <p className="p-6 text-[13px] opacity-60">{`${doc.name} has no bases yet.`}</p>;
@@ -51,13 +62,15 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
   const height = AXIS_Y + featureRows * ROW + (bindings.length > 0 ? 28 : 0) + 60;
 
   return (
-    <div className="h-full overflow-auto p-4">
-      <svg
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="px-2 pt-1">{controls}</div>
+      <div ref={pane} className="min-h-0 flex-1 overflow-auto p-4">
+      <svg {...drag}
         viewBox={`0 0 ${WIDTH} ${height}`}
-        width="100%"
+        style={{width:zoom*100+"%",maxWidth:zoom===1?1100:"none"}}
         role="img"
         aria-label={`Linear map of ${doc.name}`}
-        className="max-w-[1100px]"
+        className="max-w-[1100px] touch-none select-none"
       >
         {/* Enzyme sites: a name, a drop line, and a tick on the backbone. */}
         {sites.map((site, i) => {
@@ -65,7 +78,8 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
           const row = siteRows.get(i) ?? 0;
           const labelY = AXIS_Y - 24 - (topHeight - 1 - row) * 14;
           return (
-            <g key={`${site.enzyme.name}-${site.topCut}-${i}`}>
+            <g key={`${site.enzyme.name}-${site.topCut}-${i}`} className="cursor-pointer hover:underline"
+              onClick={e => onSelect({ start: site.siteStart, end: Math.min(n, site.siteStart + site.enzyme.size), strand: site.strand }, e.shiftKey)}>
               <text x={at} y={labelY} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>
                 {`${site.enzyme.name} (${site.topCut + 1})`}
               </text>
@@ -83,7 +97,7 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
             y={AXIS_Y - 9}
             width={Math.max(1.5, x(Math.max(selection.start, selection.end)) - x(Math.min(selection.start, selection.end)))}
             height={18}
-            fill="#22C3A6"
+            fill="#ffbe33"
             opacity={0.35}
           />
         )}
@@ -97,7 +111,7 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
         )}
 
         {/* Features as arrows under the backbone, packed so none overlap. */}
-        {doc.features.map((feature) => {
+        {tracks.mapAnnotations && doc.features.map((feature) => {
           const row = rows.get(feature.id) ?? 0;
           const y = AXIS_Y + 22 + row * ROW;
           const from = x(feature.start);
@@ -108,7 +122,7 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
             <g
               key={feature.id}
               className="cursor-pointer"
-              onClick={() => onSelect({ start: feature.start, end: feature.end, strand: feature.strand })}
+              onClick={e => onSelect({ start: feature.start, end: feature.end, strand: feature.strand }, e.shiftKey)}
             >
               <title>{`${feature.name} — ${feature.type}, bases ${feature.start + 1}–${feature.end}`}</title>
               <path d={arrow(from, to, y, BAR, feature.strand)} fill={color} opacity={selected ? 1 : 0.85} />
@@ -133,15 +147,15 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
         })}
 
         {/* Primers, as short arrows under everything else. */}
-        {bindings.map((binding, i) => {
+        {tracks.mapPrimers && bindings.map((binding, i) => {
           const y = AXIS_Y + 26 + featureRows * ROW;
           const from = x(binding.start);
           const to = Math.max(from + 3, x(binding.end));
           const primer = doc.primers.find((p) => p.id === binding.primerId);
           return (
-            <g key={i} className="cursor-pointer"
-               onClick={() => onSelect({ start: binding.start, end: binding.end, strand: binding.strand })}>
-              <title>{`${primer?.name ?? 'primer'} binds ${binding.start + 1}–${binding.end}`}</title>
+            <g key={i} data-attached-primer={binding.primerId} data-site-start={binding.start} data-site-end={binding.end} data-strand={binding.strand} className="cursor-pointer"
+               onClick={e => onSelect({ start: binding.start, end: binding.end, strand: binding.strand }, e.shiftKey)}>
+              <desc>{`${primer?.name ?? 'primer'} at ${binding.start + 1}–${binding.end}`}</desc>
               <path d={arrow(from, to, y, 7, binding.strand)} fill="#2F6FD0" opacity={0.9} />
               <text x={to + 4} y={y + 3} fontSize={10} fill="currentColor" opacity={0.7}>{primer?.name ?? ''}</text>
             </g>
@@ -149,16 +163,17 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
         })}
 
         {/* The ruler along the bottom. */}
-        {ticks(n).map((position) => (
+        {tracks.axis && mapTicks(n).map((position) => (
           <g key={position}>
-            <line x1={x(position)} y1={height - 26} x2={x(position)} y2={height - 20} stroke="currentColor" opacity={0.35} />
-            <text x={x(position)} y={height - 8} fontSize={10} textAnchor="middle" fill="currentColor" opacity={0.5}>
+            <line x1={x(position-.5)} y1={height - 26} x2={x(position-.5)} y2={height - 20} stroke="currentColor" opacity={0.35} />
+            <text x={x(position-.5)} y={height - 8} fontSize={10} textAnchor="middle" fill="currentColor" opacity={0.5}>
               {formatBases(position)}
             </text>
           </g>
         ))}
-        <line x1={LEFT} y1={height - 26} x2={LEFT + TRACK} y2={height - 26} stroke="currentColor" opacity={0.2} />
+        {tracks.axis && <line x1={LEFT} y1={height - 26} x2={LEFT + TRACK} y2={height - 26} stroke="currentColor" opacity={0.2} />}
       </svg>
+      </div>
     </div>
   );
 }
@@ -205,14 +220,4 @@ function labelRows(positions: number[], gap = 54): Map<number, number> {
     rows.set(i, row);
   });
   return rows;
-}
-
-/** Round numbers along the sequence, about eight of them. */
-function ticks(n: number): number[] {
-  const rough = n / 8;
-  const magnitude = 10 ** Math.floor(Math.log10(Math.max(rough, 1)));
-  const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= rough) ?? magnitude * 10;
-  const out: number[] = [];
-  for (let at = 0; at <= n; at += step) out.push(at);
-  return out;
 }

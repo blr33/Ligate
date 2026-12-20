@@ -66,8 +66,8 @@ function looksLikeDna(field: string): boolean {
  * is one; without a header the column that holds bases is taken as the
  * sequence and the first other column as the name.
  */
-export function parseOligoTable(text: string): OligoTable {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+export function parseOligoTable(text: string, capture?: (row: {number:number; sequence:string; raw:string; extra:[string,string][]})=>void): OligoTable {
+  const lines = text.split(/\r?\n/).map(l=>l.replace(/^\uFEFF/, '')).filter(l=>l.trim()!=='');
   if (lines.length === 0) return { rows: [], problems: ['There was nothing to read.'], columns: null };
 
   const separator = (lines[0] as string).includes('\t') ? '\t' : ',';
@@ -75,13 +75,14 @@ export function parseOligoTable(text: string): OligoTable {
   const lowered = first.map((h) => h.toLowerCase());
 
   let nameAt = lowered.findIndex((h) => NAME_HEADERS.includes(h));
-  let sequenceAt = lowered.findIndex((h) => SEQUENCE_HEADERS.includes(h));
+  let sequenceAt = lowered.findIndex((h) => SEQUENCE_HEADERS.includes(h) || /^sequence\s*\(\s*5['′’]?\s*(?:->|→|-)\s*3['′’]?\s*\)$/.test(h));
   let notesAt = lowered.findIndex((h) => NOTE_HEADERS.includes(h));
   let body = lines.slice(1);
   let columns: OligoTable['columns'] = nameAt >= 0 && sequenceAt >= 0
     ? { name: first[nameAt] as string, sequence: first[sequenceAt] as string, ...(notesAt >= 0 ? { notes: first[notesAt] as string } : {}) }
     : null;
 
+  const header=columns!==null;
   if (columns === null) {
     // No usable header: work the columns out from the first line of data.
     body = lines;
@@ -120,6 +121,9 @@ export function parseOligoTable(text: string): OligoTable {
     }
     seen.add(name.toLowerCase());
     const notes = notesAt >= 0 ? (fields[notesAt] ?? '').trim() : '';
+    capture?.({number:i+(header?2:1), sequence, raw:rawSequence,
+      extra:(header?first:fields).flatMap((label,j):[string,string][]=>j===nameAt||j===sequenceAt?[]:
+        [[header&&label?label:'Column '+(j+1),fields[j]??'']])});
     rows.push({ name, sequence, ...(notes === '' ? {} : { notes }) });
   });
 

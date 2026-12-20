@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
+
+export const DialogNavigation = createContext<ReactNode>(null);
 
 interface Props {
   title: string;
@@ -26,6 +28,7 @@ export default function Modal({ title, onClose, children, footer, wide = false }
         onMouseDown={(e) => e.stopPropagation()}
       >
         <h2 className="border-b border-current/10 px-4 py-3 text-[13px] font-semibold">{title}</h2>
+        {useContext(DialogNavigation)}
         <div className="max-h-[60vh] overflow-auto px-4 py-3 text-[12px]">{children}</div>
         <div className="flex justify-end gap-2 border-t border-current/10 px-4 py-3">
           {footer ?? (

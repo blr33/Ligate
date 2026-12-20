@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme, overhangKind } from '../core/enzymes';
-import { findBindings, meltingTemp, type PrimerBinding } from '../core/primers';
+import {meltingTemp} from '../core/primers';
+import {displaySites,type DisplaySite} from './primerSites';
 import { gcContent, subsequence } from '../core/sequence';
 import type { DnaSequence } from '../core/types';
 import { featureColor } from '../core/types';
 import type { Selection } from '../state/store';
+import { CODING_TYPES } from './SequenceView';
 import { formatBases } from './geometry';
 
 const th = 'px-3 py-1.5 text-left font-medium opacity-60 border-b border-current/15';
@@ -13,10 +15,10 @@ const td = 'px-3 py-1.5 border-b border-current/10';
 
 interface Common {
   doc: DnaSequence;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => void;
 }
 
-export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common & {
+export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Common & {
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
 }) {
@@ -58,7 +60,7 @@ export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common &
                     <button
                       key={site.topCut}
                       className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
-                      onClick={() => onSelect({ start: site.siteStart, end: site.siteStart + site.enzyme.size, strand: 1 })}
+                      onClick={e => onSelect({ start: site.siteStart, end: Math.min(doc.seq.length, site.siteStart + site.enzyme.size), strand: site.strand }, e.shiftKey)}
                     >
                       {formatBases(site.topCut + 1)}
                     </button>
@@ -78,45 +80,67 @@ export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common &
   );
 }
 
-export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }: Common & { hidden:Set<string>; toggleHidden:(id:string)=>void; onRemove: (id: string) => void }) {
+  const [query,setQuery] = useState('');
+  const [translations,setTranslations] = useState(false);
+  const visibilityKey = (id:string) => (translations?'translation/':'')+doc.id+'/'+id;
+  const [filter,setFilter] = useState('');
+  const available = translations ? doc.features.filter(f=>!f.translationDeleted && CODING_TYPES.has(f.type)) : doc.features;
+  const types = [...new Set(available.map(f=>f.type))].sort();
+  const active = types.includes(filter) ? filter : '';
   if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
     <Scroll>
+      <div className="flex flex-wrap items-center gap-2 p-2">
+        <input type="search" aria-label="Find annotation" className="w-32 flex-1 rounded border border-current/20 px-2 py-1"
+          value={query} placeholder="Find by name" onChange={e=>setQuery(e.target.value)}/>
+        <button aria-pressed={translations} className="rounded border border-current/20 px-2 py-1 aria-pressed:bg-teal/20"
+          onClick={()=>{setTranslations(!translations);setFilter('');}}>Translations</button>
+      <select className="max-w-36 rounded border border-current/20 px-2 py-1" aria-label="Annotation type filter"
+        value={active} onChange={e=>setFilter(e.target.value)}>
+        <option value="">All annotations</option>
+        {types.map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
+      </select>
+      </div>
       <table className="w-full text-[12px]">
         <thead>
           <tr>
             <th className={th}>Name</th>
             <th className={th}>Type</th>
-            <th className={th}>Start</th>
-            <th className={th}>End</th>
-            <th className={th}>Length</th>
-            <th className={th}>Strand</th>
+            <th className={th}>Range</th>
+            <th className={th}>Visible</th>
             <th className={th} />
           </tr>
         </thead>
         <tbody>
-          {doc.features.map((f) => (
+          {available.filter(f=>(!active || f.type===active)
+            && f.name.toLowerCase().includes(query.trim().toLowerCase())).map((f) => (
             <tr
               key={f.id}
+              data-translation-row={translations ? f.id : undefined}
               className="cursor-pointer hover:bg-current/5"
-              onClick={() => onSelect({ start: f.start, end: f.end, strand: f.strand })}
+              onClick={e => onSelect({ start: f.start, end: f.end, strand: f.strand }, e.shiftKey)}
             >
               <td className={td}>
                 <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: featureColor(f) }} />
                 {f.name}
               </td>
               <td className={`${td} opacity-70`}>{f.type}</td>
-              <td className={td}>{formatBases(f.start + 1)}</td>
-              <td className={td}>{formatBases(f.end)}</td>
-              <td className={td}>{formatBases(f.end - f.start)} bp</td>
-              <td className={td}>{f.strand === 1 ? 'forward' : 'reverse'}</td>
+              <td className={td} title={formatBases(f.end-f.start+(f.end<f.start?doc.seq.length:0))+' bp'}>
+                {formatBases(f.start+1)}–{formatBases(f.end)} {f.strand===1?'→':'←'}
+              </td>
+              <td className={td} aria-label="Visibility">
+                <input aria-label={'Show '+f.name} type="checkbox" disabled={translations && hidden.has(doc.id+'/'+f.id)}
+                  checked={!hidden.has(visibilityKey(f.id)) && !hidden.has(doc.id+'/'+f.id)}
+                  onClick={e=>e.stopPropagation()} onChange={()=>toggleHidden(visibilityKey(f.id))}/>
+              </td>
               <td className={td}>
-                <button
+                {!translations && <button
                   className="opacity-50 hover:text-coral hover:opacity-100"
                   onClick={(e) => { e.stopPropagation(); onRemove(f.id); }}
                 >
                   Delete
-                </button>
+                </button>}
               </td>
             </tr>
           ))}
@@ -131,7 +155,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
   /** Leave out when the panel's own Create button offers primer design. */
   onDesign?: () => void;
 }) {
-  const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
+  const bindings = useMemo(() => displaySites(doc), [doc]);
   if (doc.primers.length === 0) {
     return (
       <Empty>
@@ -176,9 +200,18 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
         <tbody>
           {doc.primers.map((p) => {
             const hits = bindings.filter((b) => b.primerId === p.id);
+            const first = hits[0];
             return (
-              <tr key={p.id} className="hover:bg-current/5">
-                <td className={td}>{p.name}</td>
+              <tr key={p.id} data-attached-primer={p.id} className="hover:bg-current/5">
+                <td className={td}>
+                  {first ? (
+                    <button id={`primer-row-${p.id}`} className="cursor-pointer whitespace-nowrap text-left hover:underline focus:bg-teal/20"
+                      title={hits.length === 1 ? describeBinding(first) : 'Select first site. Use Binds to choose another.'}
+                      onClick={e => onSelect({ start: first.start, end: first.end, strand: first.strand }, e.shiftKey)}>
+                      {p.name}
+                    </button>
+                  ) : p.name}
+                </td>
                 <td className={`${td} seq-mono`}>{p.sequence}</td>
                 <td className={td}>{p.sequence.length} nt</td>
                 <td className={td}>{(gcContent(p.sequence) * 100).toFixed(0)}%</td>
@@ -192,7 +225,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
                         key={i}
                         className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
                         title={describeBinding(b)}
-                        onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand })}
+                        onClick={e => onSelect({ start: b.start, end: b.end, strand: b.strand }, e.shiftKey)}
                       >
                         {`${formatBases(b.start + 1)} ${b.strand === 1 ? '→' : '←'}`}
                         {b.mismatches > 0 && <span className="ml-1 text-amber">{`${b.mismatches}✕`}</span>}
@@ -202,7 +235,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
                 </td>
                 <td className={td}>
                   <button className="opacity-50 hover:text-coral hover:opacity-100" onClick={() => onRemove(p.id)}>
-                    Delete
+                    Detach
                   </button>
                 </td>
               </tr>
@@ -212,8 +245,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
       </table>
       <Note>
         Melting temperatures use nearest-neighbour thermodynamics at 50 mM salt. A number beside a
-        binding site counts the 5′ bases that do not match the template, as an added restriction
-        site or assembly overlap will not.
+        site counts differences from the template. Manually placed annotations show the selected coordinates.
       </Note>
     </Scroll>
   );
@@ -246,7 +278,8 @@ export function HistoryList({ doc }: { doc: DnaSequence }) {
  * sequence, then the start, end, length, GC and melting temperature of what is
  * selected. With nothing selected it shows where the cursor sits.
  */
-export function SelectionBar({ doc, selection, cursor }: {
+export function SelectionBar({ doc, selection, cursor, onReveal }: {
+  onReveal: () => void;
   doc: DnaSequence;
   selection: Selection | null;
   cursor?: number | null;
@@ -274,7 +307,12 @@ export function SelectionBar({ doc, selection, cursor }: {
   return (
     <span className="flex flex-wrap items-center gap-x-5 gap-y-0.5">
       {fields.map(([label, value]) => (
-        <span key={label}>
+        selection && (label === 'Start' || label === 'End') ? (
+          <button key={label} className="cursor-pointer hover:underline" title="Show selection in sequence" onClick={onReveal}>
+            <span className="mr-1.5 text-[10px] font-medium uppercase tracking-[0.07em] opacity-50">{label}</span>
+            <span className="tabular-nums">{value}</span>
+          </button>
+        ) : <span key={label}>
           <span className="mr-1.5 text-[10px] font-medium uppercase tracking-[0.07em] opacity-50">{label}</span>
           <span className="tabular-nums">{value}</span>
         </span>
@@ -296,7 +334,8 @@ function Note({ children }: { children: React.ReactNode }) {
 }
 
 /** A sentence describing how a primer sits on the template. */
-export function describeBinding(b: PrimerBinding): string {
+export function describeBinding(b: DisplaySite): string {
+  if ('marks' in b) return `Selected site ${b.start+1}–${b.end} · ${b.strand===1?'forward':'reverse'} · ${b.mismatches} mismatch${b.mismatches===1?'':'es'}`;
   const where = `${b.matchLength} bases match from ${formatBases(b.start + 1)} on the ${b.strand === 1 ? 'forward' : 'reverse'} strand`;
   const parts = [where];
   if (b.mismatches > 0) parts.push(`${b.mismatches} of the ${b.tail.length} bases in the 5′ tail (${b.tail}) do not match`);

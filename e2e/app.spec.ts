@@ -100,8 +100,8 @@ test('designs a primer pair and shows where it binds', async ({ page }) => {
   await page.getByRole('button', { name: 'Add both primers' }).click();
   await expect(page.getByRole('cell', { name: 'pDemo_F' })).toBeVisible();
   await page.getByRole('button', { name: 'Sequence map' }).click();
-  // Primers are drawn above the bases as arrows, named with their direction.
-  await expect(page.getByText('pDemo_F \u2192').first()).toBeVisible();
+  // The forward primer shows base letters with its name in the tooltip.
+  await expect(page.locator('[data-primer-id]').filter({hasText:'pDemo_F'}).first()).toBeVisible();
 });
 
 test('detects common features and adds them', async ({ page }) => {
@@ -304,11 +304,9 @@ test('draws a primer as an arrow with bumps where it does not match', async ({ p
 
   const primers = page.getByRole('img', { name: 'Primers' }).first();
   await expect(primers).toBeVisible();
-  // The name carries the direction the polymerase will run.
-  await expect(primers.getByText(/lac_F EcoRI →/).first()).toBeVisible();
-  // An arrowhead, and a bump for each of the four bases that do not match.
-  expect(await page.locator('svg[aria-label="Primers"] polygon').count()).toBeGreaterThan(0);
-  expect(await page.locator('svg[aria-label="Primers"] path').count()).toBe(4);
+  await expect(primers.locator('[data-primer-id]').filter({hasText:'lac_F EcoRI'}).first()).toBeVisible();
+  await expect(page.locator('svg[aria-label="Primers"] polyline').first()).toBeVisible();
+  await expect(page.locator('[data-pairing="mismatch"]')).toHaveCount(4);
 });
 
 test('keeps a sequencing run as an alignment and shows mismatches in red', async ({ page }) => {
@@ -377,6 +375,7 @@ test('creates a notebook entry and a protein from the New dialog', async ({ page
   await page.getByRole('dialog', { name: 'New' }).getByRole('button', { name: 'Create' }).click();
   await expect(page.getByLabel('Entry title')).toHaveValue('Day 1 digest');
   await page.getByLabel('Entry text').fill('Cut pDemo with EcoRI.');
+  await page.getByRole('button',{name:'Insert',exact:true}).click();
   await page.getByRole('button', { name: 'Add table' }).click();
   await page.getByLabel('Table caption').fill('Digest checks');
   await page.getByLabel('Column 1 heading').fill('Lane');
@@ -475,7 +474,7 @@ test('a primer edited in the repository changes on the sequence too', async ({ p
   await expect(page.getByLabel('Name of oBLR11')).toHaveValue('oBLR11');
   // The sequence carries the same primer, not a copy, so its name follows.
   await expect(page.getByRole('cell', { name: 'oBLR11', exact: true }).first()).toBeVisible();
-  await expect(page.getByText('oBLR11 →').first()).toBeVisible();
+  await expect(page.locator('[data-primer-id]').filter({hasText:'oBLR11'}).first()).toBeVisible();
 });
 
 test('orders primers the way their names read', async ({ page }) => {
@@ -624,7 +623,7 @@ test.describe('editing bases in Sequence Map', () => {
     const bar = page.getByRole('navigation', { name: 'Panels' });
     // Icons only, as in Benchling, named for screen readers and on hover.
     const names = await bar.getByRole('button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')));
-    expect(names).toEqual(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments']);
+    expect(names).toEqual(['Annotations', 'Enzymes', 'Primers', 'History', 'Alignments', 'Export files']);
     await bar.getByRole('button', { name: 'Alignments' }).click();
     await page.getByRole('button', { name: /Create alignment/ }).click();
     await expect(page.getByRole('menuitem', { name: /Align sequencing reads/ })).toBeVisible();

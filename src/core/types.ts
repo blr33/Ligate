@@ -15,9 +15,17 @@ export interface Feature {
   notes?: Record<string, string>;
   /** True when the feature runs across the origin of a circular sequence. */
   wraps?: boolean;
+  /** Deleting a derived translation leaves its coding annotation intact. */
+  translationDeleted?: boolean;
 }
 
 export interface Primer {
+  /** Document-local annotation. Edge is a 0-based boundary at the 3′ end. */
+  site?: {edge:number;strand:Strand};
+  author?:string;
+  createdAt?:string;
+  /** Number of leading letters to show outside the paired outline. */
+  overhang?: number;
   id: string;
   name: string;
   sequence: string;
@@ -46,7 +54,7 @@ export interface HistoryStep {
  * can be done to it. `topology` still says whether the molecule is closed;
  * an oligo is a short single strand, so it is always linear.
  */
-export type MoleculeType = 'plasmid' | 'linear' | 'oligo';
+export type MoleculeType = 'plasmid' | 'linear' | 'oligo' | 'rna' | 'part';
 
 export interface DnaSequence {
   id: string;
@@ -80,11 +88,14 @@ export interface ProteinSequence {
 
 /** One block of a notebook entry: a run of text, or a table of results. */
 export type NoteBlock =
-  | { id: string; kind: 'text'; text: string }
-  | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][] };
+  | { id: string; kind: 'text'; text: string; html?: string }
+  | { id: string; kind: 'date'; date: string }
+  | { id: string; kind: 'image'; src: string; caption: string }
+  | { id: string; kind: 'table'; caption: string; header: string[]; rows: string[][]; align?: ('left'|'center'|'right')[][] };
 
 /** A notebook entry: dated text and tables, with the items it refers to. */
 export interface NotebookEntry {
+  attachment?:{name:string;data:string};
   id: string;
   kind: 'notebook';
   name: string;
@@ -123,6 +134,8 @@ export const MOLECULE_LABELS: Record<MoleculeType, string> = {
   plasmid: 'Plasmid',
   linear: 'Linear DNA',
   oligo: 'Oligo',
+  rna: 'RNA',
+  part: 'Part',
 };
 
 export const FEATURE_TYPE_COLORS: Record<string, string> = {

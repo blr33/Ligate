@@ -1,8 +1,10 @@
+import {useZoom} from './Zoom';
+import type { Tracks } from './Visibility';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cleanPastedBases, COPY_SPECIAL_LABELS, copySpecial, type CopySpecial } from '../core/edit';
 import type { CutSite } from '../core/enzymes';
 import { frameRow } from '../core/orf';
-import { findBindings } from '../core/primers';
+import {displaySites} from './primerSites';
 import { residueColor } from '../core/protein';
 import { complement, reverseComplement, translate } from '../core/sequence';
 import type { DnaSequence, Feature, Strand } from '../core/types';
@@ -15,8 +17,13 @@ interface Props {
   doc: DnaSequence;
   cutSites: CutSite[];
   selection: Selection | null;
-  onSelect: (selection: Selection | null) => void;
-  showTranslation: boolean;
+  onSelect: (selection: Selection | null, extend?: boolean) => Selection | null;
+  tracks: Tracks;
+  toggleIndices: () => void;
+  openTranslation: () => void;
+  onDeleteTranslation: (featureId:string) => void;
+  onDetachPrimer: (id: string) => void;
+  onShowPrimer: (id: string) => void;
   /** Show all three reading frames of both strands, as well as the features' own. */
   showFrames?: boolean;
   /** Where typing goes when nothing is selected: a position between bases. */
@@ -31,29 +38,35 @@ interface Props {
 }
 
 /** Bases per line never drops below this, however narrow the window. */
-const MIN_PER_LINE = 30;
+const MIN_PER_LINE = 10;
 /** The left gutter holding base numbers, in characters. */
 const GUTTER = 8;
 const FRAMES = [0, 1, 2] as const;
 /** Letters that can be typed into a sequence: bases, IUPAC codes, and U read as T. */
 const TYPABLE = /^[acgtnryswkmbdhvu]$/i;
 /** The selection colour, drawn over every row of a line, as in Benchling. */
-const SELECTION_FILL = 'rgba(47, 111, 208, 0.22)';
+const SELECTION_FILL = 'rgba(255, 190, 51, 0.46)';
 
 interface MenuState {
+  primerId?: string;
+  translation?: TranslationRow;
   x: number;
   y: number;
 }
 
 export default function SequenceView({
-  doc, cutSites, selection, onSelect, showTranslation, showFrames = false,
+  doc, cutSites, selection, onSelect, tracks, toggleIndices, openTranslation, onDeleteTranslation, onShowPrimer, onDetachPrimer, showFrames = false,
   cursor = null, onPlaceCursor, onType, onDelete, onCreateAnnotation, onCreatePrimer, onMessage,
 }: Props) {
-  const { ref, perLine, charWidth } = useBasesPerLine();
+  const { ref, perLine, charWidth,zoom,controls } = useBasesPerLine();
   const input = useRef<HTMLTextAreaElement>(null);
   /** The fixed end of a selection being made, as a position between bases. */
   const anchor = useRef<number | null>(null);
   const dragging = useRef(false);
+  const localSelection = useRef<Selection | null>(null);
+  const selectHere = useCallback((range: Selection | null, extend = false) => {
+    localSelection.current = onSelect(range, extend);
+  }, [onSelect]);
   const revealAfterKey = useRef(false);
   const [focused, setFocused] = useState(false);
   /**
@@ -100,6 +113,15 @@ export default function SequenceView({
     if (document.activeElement === box) box.setSelectionRange(0, box.value.length);
   }, [selected]);
 
+  // Map, panel, palette and footer selections should reveal their start.
+  // Local clicks and drags stay anchored where the user is working.
+  useEffect(() => {
+    if (!selection || localSelection.current === selection) return;
+    anchor.current = selection.start;
+    const first = Math.floor(selection.start / perLine) * perLine;
+    ref.current?.querySelector(`[data-line="${first}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selection, perLine, ref]);
+
   // After moving with the keyboard, keep the cursor on screen.
   useEffect(() => {
     if (!revealAfterKey.current) return;
@@ -117,9 +139,9 @@ export default function SequenceView({
       if (onPlaceCursor) onPlaceCursor(to);
       else onSelect(null);
     } else {
-      onSelect({ start: Math.min(from, to), end: Math.max(from, to), strand: 1 });
+      selectHere({ start: Math.min(from, to), end: Math.max(from, to), strand: 1 });
     }
-  }, [onPlaceCursor, onSelect]);
+  }, [onPlaceCursor, onSelect, selectHere]);
 
   /** The position between bases under the pointer, or null if it is not over a line. */
   const positionAt = useCallback((clientX: number, clientY: number, fallback?: Element | null): number | null => {
@@ -302,6 +324,46 @@ export default function SequenceView({
     }
   };
 
+  const selectTrack = useCallback((range: Selection | null, event?: React.MouseEvent, translation?: TranslationRow) => {
+    const context = event?.type === 'contextmenu' ? event : undefined;
+    context?.preventDefault();
+    context?.stopPropagation();
+    const primerId = context && (context.target as Element).closest('[data-primer-id]')?.getAttribute('data-primer-id');
+    setMenu(context ? { x: context.clientX, y: context.clientY, translation, primerId: primerId ?? undefined } : null);
+    setTyped('');
+    input.current?.focus({ preventScroll: true });
+    selectHere(range, event?.type === 'click' && event.shiftKey);
+    const span = localSelection.current;
+    anchor.current = span && range ? (range.end < span.end ? span.end : span.start) : null;
+  }, [selectHere]);
+
+  // Preserve the first codon while Shift-click extends, shrinks or reverses a range.
+  const codonAnchor = useRef<{ track: string; first: Selection; last: Selection } | null>(null);
+  useLayoutEffect(() => {
+    if (codonAnchor.current?.last !== selection) codonAnchor.current = null;
+  }, [selection]);
+  const selectCodon = useCallback((range: Selection, track: string, extend: boolean) => {
+    const prior = codonAnchor.current;
+    const first = extend && prior?.track === track ? prior.first : range;
+    const last = { start: Math.min(first.start, range.start), end: Math.max(first.end, range.end), strand: range.strand };
+    codonAnchor.current = { track, first, last };
+    selectTrack(last);
+    anchor.current = range.start < first.start ? first.end : first.start;
+  }, [selectTrack]);
+
+  function translationActions({feature:region,featureId}: TranslationRow) {
+    const bases = doc.seq.slice(region.start, region.end);
+    const oriented = region.strand === 1 ? bases : reverseComplement(bases);
+    return [
+      { label: tracks.indices ? 'Hide amino acid positions' : 'Show amino acid positions', run: toggleIndices },
+      { label: 'Select full translation', run: () => selectTrack(region) },
+      { label: 'Copy amino acids for this translation', run: () => copyText(translate(oriented), 'amino acids') },
+      { label: 'Copy bases for this translation', run: () => copyText(oriented, 'translation bases') },
+      { label: 'Create amino acid sequence…', run: () => { selectTrack(region); openTranslation(); } },
+      { label: 'Delete translation', run: () => onDeleteTranslation(featureId) },
+    ];
+  }
+
   const onContextMenu = (e: React.MouseEvent) => {
     const position = positionAt(e.clientX, e.clientY, e.target as Element);
     if (position === null) return;
@@ -321,7 +383,8 @@ export default function SequenceView({
     : doc.name;
 
   return (
-    <div className="relative h-full">
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div className="px-2 pt-1">{controls}</div>
       <textarea
         ref={input}
         data-seq-editor="true"
@@ -353,10 +416,12 @@ export default function SequenceView({
       />
       <div
         ref={ref}
-        className="seq-mono h-full cursor-text overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
+        style={{zoom}}
+        className="seq-mono min-h-0 flex-1 cursor-text overflow-auto p-4 text-[12px] leading-[1.35] select-none"
         onMouseDown={onMouseDown}
         onContextMenu={onContextMenu}
-        onScroll={() => setMenu(null)}
+        onWheel={() => setMenu(null)}
+        onTouchMove={() => setMenu(null)}
       >
         {length === 0 && (
           <p className="mb-2 font-sans text-sm opacity-60">
@@ -372,7 +437,7 @@ export default function SequenceView({
             : null;
           const caretHere = !selection && caret !== null && caret >= start && (caret < end || (last && caret === end));
           return (
-            <div key={start} data-line={start} className="relative mb-4">
+            <div key={start} data-line={start} className="relative isolate mb-4">
               <LineContent
                 doc={doc}
                 start={start}
@@ -380,19 +445,38 @@ export default function SequenceView({
                 charWidth={charWidth}
                 sitesByBase={sitesByBase}
                 primerDraws={primerDraws}
-                showTranslation={showTranslation}
+                tracks={tracks}
                 showFrames={showFrames}
-                onSelect={onSelect}
+                onSelect={selectTrack}
+                selectCodon={selectCodon}
               />
               {highlight && (
                 <div
                   className="pointer-events-none absolute inset-y-0"
+                  data-selection-fill
                   style={{
                     left: `${(GUTTER + highlight.from - start) * charWidth}px`,
                     width: `${(highlight.to - highlight.from) * charWidth}px`,
                     background: SELECTION_FILL,
                   }}
-                />
+                >
+                  {selection && (['start','end'] as const).map(side => {
+                    const left = side === 'start';
+                    if ((left ? highlight.from : highlight.to) !== selection[side]) return null;
+                    return <span key={side} data-selection-edge={side}
+                      className={`absolute inset-y-0 w-[2px] bg-black dark:bg-white ${left?'left-0':'right-0'}`}>
+                      <span className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[7px] border-x-transparent border-t-black dark:border-t-white pointer-events-auto cursor-ew-resize"
+                        onMouseDown={e=>{
+                          if(e.button!==0)return;
+                          e.stopPropagation();
+                          e.preventDefault();
+                          focusInput();
+                          anchor.current=left?selection.end:selection.start;
+                          dragging.current=true;
+                        }}/>
+                    </span>;
+                  })}
+                </div>
               )}
               {caretHere && (
                 <div
@@ -406,6 +490,10 @@ export default function SequenceView({
       </div>
       {menu && (
         <SequenceMenu
+          extraActions={menu.primerId
+            ? [{ label: 'Show primer', run: () => onShowPrimer(menu.primerId!) },
+               { label: 'Detach primer', run: () => onDetachPrimer(menu.primerId!) }]
+            : menu.translation && translationActions(menu.translation)}
           x={menu.x}
           y={menu.y}
           hasSelection={selection !== null}
@@ -448,7 +536,7 @@ function isMac(): boolean {
  * over it. Kept apart so dragging a selection does not redraw every base.
  */
 const LineContent = memo(function LineContent({
-  doc, start, width, charWidth, sitesByBase, primerDraws, showTranslation, showFrames, onSelect,
+  doc, start, width, charWidth, sitesByBase, primerDraws, tracks, showFrames, onSelect, selectCodon,
 }: {
   doc: DnaSequence;
   charWidth: number;
@@ -456,12 +544,14 @@ const LineContent = memo(function LineContent({
   width: number;
   sitesByBase: Map<number, CutSite[]>;
   primerDraws: PrimerDraw[];
-  showTranslation: boolean;
+  tracks: Tracks;
   showFrames: boolean;
-  onSelect: (selection: Selection | null) => void;
+  selectCodon: (range: Selection, track: string, extend: boolean) => void;
+  onSelect: (selection: Selection | null, event?: React.MouseEvent, translation?: TranslationRow) => void;
 }) {
   const chunk = doc.seq.slice(start, start + width);
-  const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
+  const translations = tracks.translations && !showFrames ? translationRows(doc, start, width)
+    .filter(row=>!tracks.hiddenTranslations?.has('translation/'+doc.id+'/'+row.featureId)) : [];
 
   // Bases run as plain text, broken only where an enzyme cuts, so a long
   // sequence stays quick to draw.
@@ -478,85 +568,141 @@ const LineContent = memo(function LineContent({
 
   return (
     <>
-      <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
+      {tracks.primers && <PrimerArrows strand={1} draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
       <div className="flex">
         <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
-          {formatBases(start + 1)}
+          {tracks.axis && formatBases(start + 1)}
         </span>
         <span className="min-h-[1.35em] whitespace-pre" data-bases={chunk.length}>
           {pieces.map((piece, k) => (piece.cuts
             ? (
-              <span key={k} className="border-l border-coral" title={piece.cuts.map((c) => c.enzyme.name).join(', ')}>
+              <span key={k} className="shadow-[inset_1px_0_var(--color-coral)]" title={piece.cuts.map((c) => c.enzyme.name).join(', ')}>
                 {piece.text}
               </span>
             )
             : piece.text))}
         </span>
       </div>
-      <div className="flex opacity-45">
+      {tracks.complement && <div className="flex opacity-45" data-complement>
         <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
-        <span className="whitespace-pre">{complement(chunk)}</span>
-      </div>
-      {showFrames && FRAMES.map((frame) => (
-        <div key={`f${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
-            {`+${frame + 1}`}
-          </span>
-          <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
-        </div>
-      ))}
-      {showFrames && FRAMES.map((frame) => (
-        <div key={`r${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
-            {`-${frame + 1}`}
-          </span>
-          <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
-        </div>
-      ))}
+        <span className="whitespace-pre">{doc.molecule==='rna' ? complement(chunk).replaceAll('T','U') : complement(chunk)}</span>
+      </div>}
+      {tracks.primers && <PrimerArrows strand={-1} draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
+      {showFrames && ([1, -1] as const).map(strand => FRAMES.map(frame => {
+        const label = (strand === 1 ? '+' : '-') + (frame + 1);
+        return (
+          <div key={label} className="flex opacity-80">
+            <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: GUTTER * charWidth }}>
+              {label}
+            </span>
+            <span className="relative whitespace-pre">
+              {Array.from(frameRow(doc, start, width, frame, strand), (letter, i) => {
+                if (letter === ' ') return letter;
+                const range = { start: start + i - 1, end: start + i + 2, strand };
+                return (
+                  <button key={i} className="cursor-pointer hover:bg-teal/40 focus-visible:bg-teal/40"
+                    aria-label={`Frame ${label}, ${letter}, bases ${range.start + 1}–${range.end}`}
+                    onClick={e => selectCodon(range, `frame:${label}`, e.shiftKey)} onContextMenu={e => onSelect(range, e)}>
+                    {letter}
+                  </button>
+                );
+              })}
+            </span>
+          </div>
+        );
+      }))}
       {translations.map((row) => (
         // Each residue is a coloured chevron over its own codon, pointing the
         // way the gene is read, as Benchling draws a translation.
         <div
           key={row.featureId}
-          className="relative mt-0.5 h-[14px]"
+          className={tracks.indices ? "relative mt-0.5 h-[37px]" : "relative mt-0.5 h-[25px]"}
           style={{ marginLeft: `${GUTTER * charWidth}px` }}
           title={`Translation of ${row.name}`}
         >
+          <button
+            className="absolute right-full top-0 h-[14px] cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-[#08796b] hover:bg-teal/15 dark:text-teal"
+            style={{ width: GUTTER * charWidth - 3 }}
+            title={`Select full translation of ${row.name} (${row.feature.start + 1}–${row.feature.end})`}
+            aria-label={`Select full translation of ${row.name}`}
+            onClick={e => onSelect(row.feature, e)}
+            onContextMenu={e => onSelect(row.feature, e, row)}
+          >{row.name}</button>
+          <button data-translation-line={row.featureId}
+            aria-label={'Translation annotation '+row.name}
+            className="group absolute bottom-0 flex h-[11px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap text-[9px] leading-[11px] text-emerald-900 dark:text-teal"
+            style={{left:Math.max(0,row.feature.start-start)*charWidth,
+              width:(Math.min(row.feature.end,start+width)-Math.max(row.feature.start,start))*charWidth}}
+            onClick={e=>onSelect(row.feature,e)} onContextMenu={e=>onSelect(row.feature,e,row)}>
+            <span aria-hidden className="absolute inset-x-0 h-[3px] rounded-full bg-teal/55 group-hover:bg-teal"/>
+            <span className="relative max-w-[85%] truncate bg-white px-1 dark:bg-navy-700">
+              {row.strand===-1?'← ':''}{row.name} · translation{row.strand===1?' →':''}
+            </span>
+          </button>
           {row.residues.map((residue) => {
+            const range = { start: residue.from, end: residue.from + 3, strand: row.strand };
             const span = (residue.end - residue.start) * charWidth;
             const tip = Math.min(3.5, span * 0.3);
             return (
-              <span
-                key={residue.start}
-                className="absolute top-0 h-[14px] text-center text-[10px] leading-[14px] text-navy"
-                style={{
-                  left: `${(residue.start - start) * charWidth}px`,
-                  width: `${span}px`,
-                  backgroundColor: residueColor(residue.letter),
-                  clipPath: row.strand === 1
-                    ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
-                    : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
-                }}
-                title={`${residue.letter} at ${row.name}`}
-              >
-                {residue.letter}
+              <span key={residue.start}>
+                <button
+                  aria-label={`${row.name}, ${residue.letter}${residue.index}, bases ${range.start + 1}–${range.end}`}
+                  onClick={e => e.detail >= 2 && !e.shiftKey ? onSelect(row.feature) : selectCodon(range, row.featureId, e.shiftKey)}
+                  onContextMenu={e => onSelect(range, e, row)}
+                  className="absolute top-0 h-[14px] cursor-pointer text-center hover:brightness-90 focus-visible:brightness-75 text-[10px] leading-[14px] text-navy"
+                  style={{
+                    left: `${(residue.start - start) * charWidth}px`,
+                    width: `${span}px`,
+                    backgroundColor: residueColor(residue.letter),
+                    clipPath: row.strand === 1
+                      ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
+                      : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
+                  }}
+                  title={`${residue.letter} at ${row.name}`}
+                >
+                  {residue.letter}
+                </button>
+                {tracks.indices && residue.index % 2 === 0 &&
+                  residue.start <= residue.from + 1 && residue.end > residue.from + 1 && (
+                  <button
+                    className="absolute top-[14px] h-3 cursor-pointer text-center text-[9px] leading-3 tabular-nums opacity-65 hover:underline"
+                    style={{ left: (residue.start - start) * charWidth, width: span }}
+                    aria-label={`Select amino acid ${residue.index} of ${row.name}`}
+                    onClick={e => selectCodon(range, row.featureId, e.shiftKey)}
+                    onContextMenu={e => onSelect(range, e, row)}
+                  >{residue.index}</button>
+                )}
               </span>
             );
           })}
         </div>
       ))}
-      <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
+      {tracks.annotations && <AnnotationLanes doc={doc} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />}
+      {tracks.axis && width>0 && <div data-base-ruler aria-hidden="true"
+        className="pointer-events-none relative mt-1 h-[19px] border-t border-current/60 text-[10px] tabular-nums"
+        style={{marginLeft:GUTTER*charWidth,width:width*charWidth}}>
+        {Array.from({length:Math.floor((start+width)/20)-Math.floor(start/20)},(_,i)=>{
+          const position=(Math.floor(start/20)+i+1)*20;
+          const x=(position-start-.5)*charWidth;
+          return <span key={position} data-base-position={position} className="absolute top-0" style={{left:x}}>
+            <span className="absolute -top-px h-[6px] border-l border-current/70"/>
+            <span className="absolute top-[6px] -translate-x-1/2 whitespace-nowrap opacity-80"
+              style={{left:Math.min(0,width*charWidth-x+22-formatBases(position).length*3.2)}}>{formatBases(position)}</span>
+          </span>;
+        })}
+      </div>}
     </>
   );
 });
 
 /** The right-click menu over the bases, laid out as Benchling's is. */
 function SequenceMenu({
-  x, y, hasSelection, editable, onClose, onCut, onCopy, onCopySpecial, onPaste, onDelete, onSelectAll,
+  extraActions, x, y, hasSelection, editable, onClose, onCut, onCopy, onCopySpecial, onPaste, onDelete, onSelectAll,
   onCreateAnnotation, onCreatePrimer,
 }: {
   x: number;
   y: number;
+  extraActions?: Array<{ label: string; run: () => void }>;
   hasSelection: boolean;
   editable: boolean;
   onClose: () => void;
@@ -608,6 +754,13 @@ function SequenceMenu({
       style={place}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {extraActions && <>
+        {extraActions.map(action => (
+          <button key={action.label} role="menuitem" className={item} onClick={run(action.run)}
+            onMouseEnter={() => setOpen(null)}>{action.label}</button>
+        ))}
+        {separator}
+      </>}
       <button role="menuitem" className={item} disabled={!hasSelection || !editable} onClick={run(onCut)} onMouseEnter={() => setOpen(null)}>
         Cut<Shortcut keys="X" />
       </button>
@@ -639,7 +792,7 @@ function SequenceMenu({
         Paste<Shortcut keys="V" />
       </button>
       <button role="menuitem" className={item} disabled={!hasSelection || !editable} onClick={run(onDelete)} onMouseEnter={() => setOpen(null)}>
-        Delete
+        Delete bases…
       </button>
       <button role="menuitem" className={item} onClick={run(onSelectAll)} onMouseEnter={() => setOpen(null)}>
         Select all<Shortcut keys="A" />
@@ -685,6 +838,7 @@ function Shortcut({ keys }: { keys: string }) {
  */
 function useBasesPerLine() {
   const ref = useRef<HTMLDivElement>(null);
+  const {zoom,controls}=useZoom(ref,'sequenceZoom');
   const [perLine, setPerLine] = useState(60);
   const [charWidth, setCharWidth] = useState(7.2);
 
@@ -700,7 +854,7 @@ function useBasesPerLine() {
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:12px';
       probe.textContent = 'M'.repeat(100);
       node.appendChild(probe);
-      const measured = probe.getBoundingClientRect().width / 100;
+      const measured = probe.getBoundingClientRect().width / (100*zoom);
       node.removeChild(probe);
       if (!measured) return;
       setCharWidth(measured);
@@ -716,9 +870,9 @@ function useBasesPerLine() {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [zoom]);
 
-  return { ref, perLine, charWidth };
+  return { ref, perLine, charWidth,zoom,controls };
 }
 
 interface Band {
@@ -733,170 +887,116 @@ interface Band {
 }
 
 /** A primer drawn where it binds: the arrow, its tail, and its mismatches. */
-export interface PrimerDraw {
-  id: string;
-  name: string;
-  /** The part that matches the template, in template coordinates. */
-  start: number;
-  end: number;
-  strand: Strand;
-  /** The part of the 5' tail that lies over the template. */
-  tailStart: number;
-  tailEnd: number;
-  /** Tail bases hanging off the end of a linear template. */
-  overhang: number;
-  /** Template positions the primer covers but does not match. */
-  mismatches: number[];
-  title: string;
+interface PrimerDraw {
+  id:string;
+  primerId:string;
+  title:string;
+  strand:Strand;
+  selection:Selection;
+  left:number;
+  letters:string;
+  overhang:string;
+  marks:('paired'|'tail'|'mismatch')[];
+  head:boolean;
 }
 
-function usePrimerDraws(doc: DnaSequence): PrimerDraw[] {
-  const [draws, setDraws] = useState<PrimerDraw[]>([]);
-  useEffect(() => {
-    setDraws(
-      findBindings(doc, doc.primers).map((b, i) => {
-        const primer = doc.primers.find((p) => p.id === b.primerId);
-        return {
-          id: `${b.primerId}-${i}`,
-          name: primer?.name ?? 'primer',
-          start: b.start,
-          end: b.end > b.start ? b.end : doc.seq.length,
-          strand: b.strand,
-          tailStart: b.tailStart,
-          tailEnd: b.tailEnd > b.tailStart ? b.tailEnd : b.tailStart,
-          overhang: b.overhang,
-          mismatches: b.mismatchPositions,
-          title: `${primer?.name ?? 'Primer'}: ${describeBinding(b)}`,
-        };
-      }),
-    );
-  }, [doc]);
-  return draws;
-}
-
-const PRIMER_COLOR = '#2F6FD0';
-const MISMATCH_COLOR = '#FF6B57';
-/** Height of one row of primer arrows, in pixels. */
-const PRIMER_ROW = 17;
-
-/**
- * Primers drawn the way they are read at the bench: a line along the bases the
- * primer anneals to, an arrowhead on its 3' end pointing the way the polymerase
- * will go, and a bump over any base the primer does not match. A 5' tail that
- * hangs off the end of the template is a dashed stub.
- */
-function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
-  draws: PrimerDraw[];
-  start: number;
-  width: number;
-  charWidth: number;
-  onSelect: (selection: Selection | null) => void;
-}) {
-  const end = start + width;
-  const visible = draws.filter((d) => Math.min(d.start, d.tailStart) < end && Math.max(d.end, d.tailEnd) > start);
-
-  // Arrows that would sit on top of one another go on separate rows. The name
-  // is counted as part of the arrow, so labels do not collide either.
-  const rows = useMemo(() => {
-    const out: PrimerDraw[][] = [];
-    const left = (d: PrimerDraw) => Math.max(start, Math.min(d.start, d.tailStart));
-    const right = (d: PrimerDraw) => Math.min(end, Math.max(d.end, d.tailEnd)) + d.name.length + 2;
-    for (const draw of [...visible].sort((a, b) => left(a) - left(b))) {
-      const row = out.find((r) => r.every((other) => right(other) <= left(draw) || right(draw) <= left(other)));
-      if (row) row.push(draw);
-      else out.push([draw]);
-    }
-    return out;
-    // The name is part of the layout, so a primer renamed in the repository
-    // has to be laid out again, not only redrawn.
-  }, [visible.map((d) => `${d.id}:${d.name}:${d.start}:${d.end}`).join('|'), start, end]);
-
-  if (rows.length === 0) return null;
-
-  const x = (position: number) => (position - start) * charWidth;
-
-  return (
-    <svg
-      className="mb-0.5 block"
-      width={width * charWidth}
-      height={rows.length * PRIMER_ROW}
-      style={{ marginLeft: `${GUTTER * charWidth}px` }}
-      role="img"
-      aria-label="Primers"
-    >
-      {rows.map((row, r) => {
-        const baseline = r * PRIMER_ROW + PRIMER_ROW - 4;
-        return row.map((draw) => {
-          const from = Math.max(start, Math.min(draw.start, draw.tailStart));
-          const to = Math.min(end, Math.max(draw.end, draw.tailEnd));
-          const head = draw.strand === 1 ? draw.end : draw.start;
-          const showHead = head > start && head <= end;
-          const headX = draw.strand === 1 ? x(draw.end) : x(draw.start);
-          const bumps = draw.mismatches.filter((m) => m >= start && m < end);
-          const label = `${draw.name}${draw.strand === 1 ? ' \u2192' : ' \u2190'}`;
-          // Keep the name inside the line: at 9 pixels a character is about
-          // 5.4 wide, and a label running off the edge would be cut in half.
-          const labelWidth = label.length * 5.4;
-          const lineWidth = width * charWidth;
-          const wanted = draw.strand === 1 ? x(from) + 2 : x(to) - 2 - labelWidth;
-          const labelX = Math.max(0, Math.min(wanted, lineWidth - labelWidth));
-          return (
-            <g key={draw.id} data-annotation className="cursor-pointer" onClick={() => onSelect({ start: draw.start, end: draw.end, strand: draw.strand })}>
-              <title>{draw.title}</title>
-              <line
-                x1={x(from)}
-                x2={x(to)}
-                y1={baseline}
-                y2={baseline}
-                stroke={PRIMER_COLOR}
-                strokeWidth={1.6}
-                strokeLinecap="round"
-              />
-              {/* The 5' end gets a short upright, so the direction is readable
-                  even where the arrowhead falls on another line. */}
-              {draw.strand === 1 && from === Math.min(draw.start, draw.tailStart) && (
-                <line x1={x(from)} x2={x(from)} y1={baseline - 4} y2={baseline} stroke={PRIMER_COLOR} strokeWidth={1.6} />
-              )}
-              {draw.strand === -1 && to === Math.max(draw.end, draw.tailEnd) && (
-                <line x1={x(to)} x2={x(to)} y1={baseline - 4} y2={baseline} stroke={PRIMER_COLOR} strokeWidth={1.6} />
-              )}
-              {showHead && (
-                <polygon
-                  points={draw.strand === 1
-                    ? `${headX},${baseline} ${headX - 6},${baseline - 3.5} ${headX - 6},${baseline + 3.5}`
-                    : `${headX},${baseline} ${headX + 6},${baseline - 3.5} ${headX + 6},${baseline + 3.5}`}
-                  fill={PRIMER_COLOR}
-                />
-              )}
-              {draw.overhang > 0 && (
-                <line
-                  x1={draw.strand === 1 ? x(from) : x(to)}
-                  x2={draw.strand === 1 ? x(from) - draw.overhang * charWidth : x(to) + draw.overhang * charWidth}
-                  y1={baseline}
-                  y2={baseline}
-                  stroke={PRIMER_COLOR}
-                  strokeWidth={1.6}
-                  strokeDasharray="2 2"
-                />
-              )}
-              {bumps.map((position) => (
-                <path
-                  key={position}
-                  d={`M ${x(position) + 0.5} ${baseline} Q ${x(position + 0.5)} ${baseline - 7} ${x(position + 1) - 0.5} ${baseline}`}
-                  fill="none"
-                  stroke={MISMATCH_COLOR}
-                  strokeWidth={1.6}
-                />
-              ))}
-              <text x={labelX} y={baseline - 5} fontSize="9" fill={PRIMER_COLOR}>
-                {label}
-              </text>
-            </g>
-          );
+// Split a circular placement at the origin. Each visible letter has exactly
+// one template column. Bases outside a linear record go on a separate line.
+function usePrimerDraws(doc:DnaSequence):PrimerDraw[] {
+  return useMemo(()=>{
+    const n=doc.seq.length;
+    const draws:PrimerDraw[]=[];
+    if(!n)return draws;
+    for(const [i,b] of displaySites(doc).entries()){
+      const primer=doc.primers.find(p=>p.id===b.primerId);
+      if(!primer)continue;
+      const reverse=b.strand===-1;
+      const tail=Math.max(b.overhang,primer.overhang??0);
+      const mismatches=new Set(b.mismatchPositions);
+      const seq=primer.sequence.slice(b.overhang).toLowerCase();
+      const text=reverse?[...seq].reverse().join(''):seq;
+      const start=reverse?b.start:b.start-b.tail.length+b.overhang;
+      const selection={start:b.start,end:b.end>b.start?b.end:n,strand:b.strand};
+      for(let offset=0;offset<text.length;){
+        const left=((start+offset)%n+n)%n;
+        const letters=text.slice(offset,offset+n-left);
+        const first=offset===0,last=offset+letters.length===text.length;
+        const marks=Array.from(letters,(_,j):PrimerDraw['marks'][number]=>{
+          const index=b.overhang+(reverse?text.length-1-offset-j:offset+j);
+          if(index<tail)return 'tail';
+          return mismatches.has(left+j)?'mismatch':'paired';
         });
-      })}
-    </svg>
-  );
+        draws.push({id:primer.id+'-'+i+'-'+offset,primerId:primer.id,selection,
+          title:primer.name+' · '+describeBinding(b),strand:b.strand,left,letters,marks,
+          head:reverse?first:last,
+          overhang:(reverse?last:first)?primer.sequence.slice(0,b.overhang).toLowerCase():''});
+        offset+=letters.length;
+      }
+    }
+    return draws;
+  },[doc]);
+}
+
+function PrimerArrows({ draws, start, width, charWidth, onSelect, strand }: {
+  draws:PrimerDraw[]; start:number; width:number; charWidth:number; strand:Strand;
+  onSelect:(selection:Selection|null,event?:React.MouseEvent)=>void;
+}) {
+  const end=start+width;
+  const reverse=strand===-1;
+  const rows:PrimerDraw[][]=[];
+  for(const d of draws){
+    if(d.strand!==strand || d.left>=end || d.left+d.letters.length<=start)continue;
+    const row=rows.find(list=>list.every(other=>!other.overhang && !d.overhang &&
+      (other.left+other.letters.length<d.left || d.left+d.letters.length<other.left)));
+    if(row)row.push(d);else rows.push([d]);
+  }
+  if(!rows.length)return null;
+  const lineWidth=width*charWidth;
+  let height=0;
+  const content=rows.map(row=>{
+    const extra=row[0]!.overhang;
+    const top=height;
+    const extraLines=Math.ceil(extra.length/width);
+    height+=27+extraLines*16;
+    const y=top+(reverse?1:9+extraLines*16);
+    return row.map(d=>{
+      const from=Math.max(start,d.left),to=Math.min(end,d.left+d.letters.length);
+      const x=(from-start)*charWidth;
+      const a=from-d.left, z=to-d.left;
+      const marks=d.marks.slice(a,z);
+      const head=d.head&&(reverse?a===0:z===d.letters.length);
+      const stroke=reverse?'#bd8068':'#b0a457';
+      const fill=reverse?'#ffcfb5':'#f8ec9c';
+      const pick=(e:React.MouseEvent)=>onSelect(d.selection,e);
+      return <g key={d.id} data-annotation data-primer-id={d.primerId} data-site-start={d.selection.start} data-site-end={d.selection.end} data-strand={strand} aria-label={d.title} className="cursor-pointer"
+        onClick={pick} onContextMenu={pick}>
+        <desc>{d.title}</desc>
+        <rect x={x} y={y-1} width={marks.length*charWidth} height={18} fill="transparent"/>
+        {marks.map((mark,j)=>{
+          if(mark!=='paired'||marks[j-1]==='paired')return null;
+          let k=j+1;
+          while(marks[k]==='paired')k++;
+          return <rect key={j} x={x+j*charWidth} y={y} width={(k-j)*charWidth} height={16}
+            fill={fill} fillOpacity=".22" stroke={stroke} strokeWidth=".85"/>;
+        })}
+        {head && <polyline points={reverse
+          ? x+','+(y+16)+' '+(x+13)+','+(y+22)+' '+(x+13)+','+(y+19)+' '+(x+6)+','+(y+16)
+          : (x+marks.length*charWidth)+','+y+' '+(x+marks.length*charWidth-13)+','+(y-6)+' '+(x+marks.length*charWidth-13)+','+(y-3)+' '+(x+marks.length*charWidth-6)+','+y}
+          stroke={stroke} fill={fill} fillOpacity=".25"/>}
+        {marks.map((mark,j)=><text key={'b'+j} data-pairing={mark} x={x+(j+.5)*charWidth} y={y+12}
+          textAnchor="middle" fill="currentColor" className={mark==='mismatch'?'fill-red-700 dark:fill-red-400':''}
+          opacity={mark==='tail'?.65:1}>{d.letters[a+j]}</text>)}
+        {Array.from({length:extraLines},(_,j)=>{
+          const text=extra.slice(j*width,(j+1)*width);
+          return <text key={'tail'+j} data-pairing="tail" x={reverse?lineWidth:0} textAnchor={reverse?'end':'start'}
+            y={reverse?y+32+j*16:top+12+j*16} fill="currentColor" opacity=".65">
+            {reverse?[...text].reverse().join(''):text}
+          </text>;
+        })}
+      </g>;
+    });
+  });
+  return <svg width={lineWidth} height={height} style={{marginLeft:GUTTER*charWidth}} role="img" aria-label="Primers">{content}</svg>;
 }
 
 /**
@@ -911,7 +1011,7 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
   width: number;
   /** Bars are placed in pixels: a `ch` here would be the label's own smaller font. */
   charWidth: number;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, event?: React.MouseEvent) => void;
 }) {
   const end = start + width;
 
@@ -977,7 +1077,8 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
                   paddingRight: pointsRight ? `${tip + 3}px` : '3px',
                 }}
                 title={band.title}
-                onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
+                onClick={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
+                onContextMenu={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
               >
                 <span className="whitespace-nowrap">{band.name}</span>
               </button>
@@ -990,14 +1091,15 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
 }
 
 interface TranslationRow {
+  feature: Selection;
   featureId: string;
   name: string;
   strand: Strand;
   /** One entry per codon that shows on this line, clipped to it. */
-  residues: Array<{ start: number; end: number; letter: string }>;
+  residues: Array<{ from: number; index: number; start: number; end: number; letter: string }>;
 }
 
-const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
+export const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
 
 /**
  * Translate each coding feature in its own reading frame, so the letters line
@@ -1008,7 +1110,7 @@ export function translationRows(doc: DnaSequence, lineStart: number, width: numb
   const rows: TranslationRow[] = [];
 
   for (const f of doc.features) {
-    if (!CODING_TYPES.has(f.type)) continue;
+    if (f.translationDeleted || !CODING_TYPES.has(f.type)) continue;
     if (f.start >= lineEnd || f.end <= lineStart) continue;
 
     const region = doc.seq.slice(f.start, f.end);
@@ -1021,10 +1123,10 @@ export function translationRows(doc: DnaSequence, lineStart: number, width: numb
       const to = from + 3;
       const start = Math.max(from, lineStart);
       const end = Math.min(to, lineEnd);
-      if (end > start) residues.push({ start, end, letter: protein[codon] as string });
+      if (end > start) residues.push({ from, index: codon + 1, start, end, letter: protein[codon] as string });
     }
 
-    if (residues.length > 0) rows.push({ featureId: f.id, name: f.name, strand: f.strand, residues });
+    if (residues.length > 0) rows.push({ feature: { start: f.start, end: f.end, strand: f.strand }, featureId: f.id, name: f.name, strand: f.strand, residues });
   }
   return rows;
 }
