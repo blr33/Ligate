@@ -12,12 +12,12 @@ import { EnzymesTable, FeaturesTable, HistoryList, PrimersTable, SelectionBar } 
 import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
-  AddFeatureDialog, AddPrimerDialog, EnzymeSetDialog, RestrictionCloneDialog,
+  AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, EnzymeSetDialog, RestrictionCloneDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
-type DialogKind = 'feature' | 'primer' | 'enzymes' | 'clone' | null;
+type DialogKind = 'feature' | 'primer' | 'design' | 'enzymes' | 'clone' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -95,6 +95,7 @@ export default function App() {
           toggleTopology: store.toggleTopology,
           addFeatureFromSelection: () => setDialog('feature'),
           addPrimerFromSelection: () => setDialog('primer'),
+          designPrimers: () => setDialog('design'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -175,7 +176,7 @@ export default function App() {
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-hidden">
-            {doc ? <Body doc={doc} /> : <StartScreen />}
+            {doc ? <Body doc={doc} onDesignPrimers={() => setDialog('design')} /> : <StartScreen />}
           </div>
 
           <nav className="flex items-center gap-1 border-t border-current/10 px-2 py-1">
@@ -234,6 +235,18 @@ export default function App() {
           onAdd={(name, sequence) => store.addPrimer({ name, sequence })}
         />
       )}
+      {dialog === 'design' && doc && (
+        <DesignPrimersDialog
+          doc={doc}
+          selection={store.selection}
+          onClose={() => setDialog(null)}
+          onAdd={(primers) => {
+            for (const p of primers) store.addPrimer(p);
+            store.setView('primers');
+            store.say(`Added ${primers.length} primers.`);
+          }}
+        />
+      )}
       {dialog === 'enzymes' && (
         <EnzymeSetDialog
           current={store.enzymeSet}
@@ -260,7 +273,7 @@ export default function App() {
   );
 }
 
-function Body({ doc }: { doc: DnaSequence }) {
+function Body({ doc, onDesignPrimers }: { doc: DnaSequence; onDesignPrimers: () => void }) {
   const store = useStore();
   const cutSites = store.cutSites();
 
@@ -297,7 +310,7 @@ function Body({ doc }: { doc: DnaSequence }) {
     case 'features':
       return <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />;
     case 'primers':
-      return <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} />;
+      return <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} onDesign={onDesignPrimers} />;
     case 'history':
       return <HistoryList doc={doc} />;
   }

@@ -56,3 +56,41 @@ test('makes the plasmid linear and back again', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Make Circular' }).click();
   await expect(page.getByRole('img', { name: /Circular map of pDemo/i })).toBeVisible();
 });
+
+test('fills the window width and reflows when it narrows', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  const basesPerLine = async () => {
+    const first = await page.locator('.seq-mono .whitespace-pre').first().textContent();
+    return (first ?? '').length;
+  };
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const wide = await basesPerLine();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.waitForTimeout(200);
+  const narrow = await basesPerLine();
+  expect(wide).toBeGreaterThan(100);
+  expect(narrow).toBeLessThan(wide);
+  expect(narrow).toBeGreaterThanOrEqual(30);
+  // Round tens keep the base numbers easy to count.
+  expect(wide % 10).toBe(0);
+  expect(narrow % 10).toBe(0);
+});
+
+test('shows features as named bars under the bases', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  const bar = page.getByRole('button', { name: 'AmpR promoter' }).first();
+  await expect(bar).toBeVisible();
+  await bar.click();
+  // Clicking a bar selects the feature it stands for.
+  await expect(page.getByText(/bp ·.*GC · Tm/)).toBeVisible();
+});
+
+test('designs a primer pair and shows where it binds', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Primers' }).click();
+  await page.getByRole('menuitem', { name: 'Design Primers…' }).click();
+  await expect(page.getByRole('cell', { name: 'Forward' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add both primers' }).click();
+  await expect(page.getByRole('cell', { name: 'pDemo_F' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sequence', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'pDemo_F' }).first()).toBeVisible();
+});
