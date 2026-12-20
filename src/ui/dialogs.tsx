@@ -3,6 +3,7 @@ import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } 
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName, findCutSites } from '../core/enzymes';
 import { LADDER_100BP, LADDER_1KB, simulateGel } from '../core/gel';
 import { restrictionClone } from '../core/cloning';
+import { findGuides, findOffTargets, NUCLEASES, type Nuclease } from '../core/crispr';
 import { findOrfs, type Orf } from '../core/orf';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
 import {
@@ -1056,6 +1057,153 @@ export function SangerDialog({ doc, onSelect, onClose }: {
           )}
         </div>
       )}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * CRISPR guides
+ * ------------------------------------------------------------------ */
+
+export function CrisprDialog({ doc, documents, selection, onAdd, onSelect, onClose }: {
+  doc: DnaSequence;
+  documents: DnaSequence[];
+  selection?: Selection;
+  onAdd: (features: Array<Omit<Feature, 'id'>>) => void;
+  onSelect: (selection: Selection) => void;
+  onClose: () => void;
+}) {
+  const [nucleaseName, setNucleaseName] = useState(NUCLEASES[0]?.name ?? 'SpCas9');
+  const [regionOnly, setRegionOnly] = useState(Boolean(selection));
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+
+  const nuclease = NUCLEASES.find((n) => n.name === nucleaseName) ?? (NUCLEASES[0] as Nuclease);
+  const region = regionOnly && selection ? selection : undefined;
+
+  const guides = useMemo(() => {
+    const candidates = findGuides(doc, {
+      nuclease,
+      from: region?.start,
+      to: region?.end,
+      limit: 40,
+    });
+    return findOffTargets(candidates, documents, nuclease, 3, doc.id)
+      .sort((a, b) => b.specificity - a.specificity || b.score - a.score);
+  }, [doc, documents, nuclease, region?.start, region?.end]);
+
+  const toggle = (id: string) => {
+    setChosen((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const add = () => {
+    const picked = guides.filter((g) => chosen.has(g.id));
+    onAdd(picked.map((g, i) => ({
+      name: `${nuclease.name} guide ${i + 1}`,
+      type: 'misc_feature',
+      start: g.start,
+      end: g.end,
+      strand: g.strand,
+      notes: { spacer: g.spacer, pam: g.pam, score: String(g.score), specificity: String(g.specificity) },
+    })));
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="CRISPR guides"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} disabled={chosen.size === 0} onClick={add}>
+            {`Add ${chosen.size} as feature${chosen.size === 1 ? '' : 's'}`}
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-end gap-4">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Nuclease</span>
+          <select className={inputClass} value={nucleaseName} onChange={(e) => setNucleaseName(e.target.value)}>
+            {NUCLEASES.map((n) => <option key={n.name} value={n.name}>{`${n.name} (${n.pam})`}</option>)}
+          </select>
+        </label>
+        {selection && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={regionOnly} onChange={() => setRegionOnly((v) => !v)} />
+            <span>{`Only cut inside ${selection.start + 1}\u2013${selection.end}`}</span>
+          </label>
+        )}
+      </div>
+
+      <p className="mb-3 opacity-65">{nuclease.note}</p>
+
+      {guides.length === 0 ? (
+        <p className="text-amber">No PAM site for {nuclease.name} in that stretch.</p>
+      ) : (
+        <table className="w-full border-collapse text-left">
+          <thead className="opacity-65">
+            <tr>
+              <th className="w-6 py-1" />
+              <th className="py-1 pr-3 font-medium">Spacer (5&rsquo; to 3&rsquo;)</th>
+              <th className="py-1 pr-3 font-medium">PAM</th>
+              <th className="py-1 pr-3 font-medium">Cuts at</th>
+              <th className="py-1 pr-3 font-medium">GC</th>
+              <th className="py-1 pr-3 font-medium">Guide score</th>
+              <th className="py-1 font-medium">Specificity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {guides.map((guide) => (
+              <tr key={guide.id} className="border-t border-current/10 align-top">
+                <td className="py-1">
+                  <input type="checkbox" checked={chosen.has(guide.id)} onChange={() => toggle(guide.id)} />
+                </td>
+                <td className="py-1 pr-3 font-mono">
+                  {guide.spacer}
+                  {guide.warnings.length > 0 && (
+                    <div className="mt-0.5 font-sans text-amber">{guide.warnings.join(' ')}</div>
+                  )}
+                </td>
+                <td className="py-1 pr-3 font-mono">{guide.pam}</td>
+                <td className="py-1 pr-3 tabular-nums">
+                  <button
+                    className="underline decoration-dotted"
+                    onClick={() => onSelect({ start: guide.start, end: guide.end, strand: guide.strand })}
+                  >
+                    {`${guide.cutSite + 1} ${guide.strand === 1 ? '\u2192' : '\u2190'}`}
+                  </button>
+                </td>
+                <td className="py-1 pr-3 tabular-nums">{`${(guide.gc * 100).toFixed(0)}%`}</td>
+                <td className="py-1 pr-3 tabular-nums">{guide.score}</td>
+                <td className="py-1 tabular-nums">
+                  {guide.specificity}
+                  {guide.offTargets.length > 0 && (
+                    <span className="opacity-65">
+                      {` (${guide.offTargets.length} other site${guide.offTargets.length === 1 ? '' : 's'})`}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <p className="mt-3 opacity-65">
+        The guide score comes from stated rules: GC content, runs of T that end transcription from a
+        U6 promoter, long runs of one base, the seed next to the PAM, and whether the spacer folds
+        back on itself. Specificity counts other sites the same guide could cut
+        {` in the ${documents.length} sequence${documents.length === 1 ? '' : 's'} you have open`}
+        , weighting a mismatch next to the PAM far more heavily than one at the far end. There is no
+        genome in the app, so a guide meant for cells still needs a genome-wide check.
+      </p>
     </Modal>
   );
 }
