@@ -16,7 +16,7 @@ interface Common {
   onSelect: (selection: Selection | null) => void;
 }
 
-export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common & {
+export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Common & {
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
 }) {
@@ -58,7 +58,7 @@ export function EnzymesTable({ cutSites, onlyUniqueCutters, onSelect }: Common &
                     <button
                       key={site.topCut}
                       className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
-                      onClick={() => onSelect({ start: site.siteStart, end: site.siteStart + site.enzyme.size, strand: 1 })}
+                      onClick={() => onSelect({ start: site.siteStart, end: Math.min(doc.seq.length, site.siteStart + site.enzyme.size), strand: site.strand })}
                     >
                       {formatBases(site.topCut + 1)}
                     </button>
@@ -254,7 +254,8 @@ export function HistoryList({ doc }: { doc: DnaSequence }) {
  * sequence, then the start, end, length, GC and melting temperature of what is
  * selected. With nothing selected it shows where the cursor sits.
  */
-export function SelectionBar({ doc, selection, cursor }: {
+export function SelectionBar({ doc, selection, cursor, onReveal }: {
+  onReveal: () => void;
   doc: DnaSequence;
   selection: Selection | null;
   cursor?: number | null;
@@ -282,7 +283,12 @@ export function SelectionBar({ doc, selection, cursor }: {
   return (
     <span className="flex flex-wrap items-center gap-x-5 gap-y-0.5">
       {fields.map(([label, value]) => (
-        <span key={label}>
+        selection && (label === 'Start' || label === 'End') ? (
+          <button key={label} className="cursor-pointer hover:underline" title="Show selection in sequence" onClick={onReveal}>
+            <span className="mr-1.5 text-[10px] font-medium uppercase tracking-[0.07em] opacity-50">{label}</span>
+            <span className="tabular-nums">{value}</span>
+          </button>
+        ) : <span key={label}>
           <span className="mr-1.5 text-[10px] font-medium uppercase tracking-[0.07em] opacity-50">{label}</span>
           <span className="tabular-nums">{value}</span>
         </span>

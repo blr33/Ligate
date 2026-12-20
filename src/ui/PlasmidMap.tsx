@@ -1,3 +1,4 @@
+import { useMapDrag } from './useMapDrag';
 import { useMemo, useRef, useLayoutEffect, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme } from '../core/enzymes';
@@ -65,14 +66,24 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
     setPadding(Math.ceil(Math.max(0,-box.x,box.x + box.width - SIZE)) + 10);
   },[doc,siteLabels,featureLabels]);
 
+  const drag = useMapDrag(n, onSelect, (x, y, initial) => {
+    if (!circular) {
+      if (initial && Math.abs(y - CY) > 12) return null;
+      return (x - CX + BACKBONE) / (2 * BACKBONE);
+    }
+    const radius = Math.hypot(x - CX, y - CY);
+    if (initial && Math.abs(radius - BACKBONE) > 24) return null;
+    return (Math.atan2(x - CX, CY - y) / (2 * Math.PI) + 1) % 1;
+  });
+
   if (n === 0) {
     return <EmptyMap name={doc.name} />;
   }
 
   return (
-    <svg
+    <svg {...drag}
       ref={svg} viewBox={`${-padding} 0 ${SIZE + 2*padding} ${SIZE}`}
-      className="h-full w-full"
+      className="h-full w-full touch-none select-none"
       role="img"
       aria-label={`${circular ? 'Circular' : 'Linear'} map of ${doc.name}`}
       onClick={() => onSelect(null)}
@@ -118,7 +129,11 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
         const anchor = polar(CX, CY, BACKBONE + 26, angle);
         const x = side === 'right' ? CX + BACKBONE + 56 : CX - BACKBONE - 56;
         return (
-          <g key={`label-${item.id}`} className="pointer-events-none">
+          <g key={`label-${item.id}`} className="cursor-pointer hover:underline"
+            onClick={e => {
+              e.stopPropagation();
+              onSelect({ start: item.start, end: item.end, strand: item.strand });
+            }}>
             <polyline
               points={`${anchor.x},${anchor.y} ${x + (side === 'right' ? -10 : 10)},${y}`}
               fill="none"
@@ -165,7 +180,7 @@ export default function PlasmidMap({ doc, cutSites, onlyUniqueCutters, selection
               className="cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
-                onSelect({ start: item.topCut, end: item.topCut + item.enzyme.size, strand: 1 });
+                onSelect({ start: item.siteStart, end: Math.min(n, item.siteStart + item.enzyme.size), strand: item.strand });
               }}
             >
               {`${item.enzyme.name} (${formatBases(item.topCut + 1)})`}

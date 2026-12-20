@@ -477,7 +477,10 @@ export default function App() {
           </div>
 
           <footer className="flex items-center gap-3 border-t border-current/10 px-4 py-1 text-[11px]">
-            {doc && <SelectionBar doc={doc} selection={store.selection} cursor={store.cursor} />}
+            {doc && <SelectionBar doc={doc} selection={store.selection} cursor={store.cursor} onReveal={() => {
+              if (store.view !== 'split') store.setView('sequence');
+              if (store.selection) store.select({ ...store.selection });
+            }} />}
             {store.statusMessage && <span className="text-teal">{store.statusMessage}</span>}
             <span className="ml-auto opacity-40" title="The number on the download this copy came from">
               {BUILD_LABEL}

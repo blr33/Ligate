@@ -54,6 +54,11 @@ export default function SequenceView({
   /** The fixed end of a selection being made, as a position between bases. */
   const anchor = useRef<number | null>(null);
   const dragging = useRef(false);
+  const localSelection = useRef<Selection | null>(null);
+  const selectHere = useCallback((range: Selection | null) => {
+    localSelection.current = range;
+    onSelect(range);
+  }, [onSelect]);
   const revealAfterKey = useRef(false);
   const [focused, setFocused] = useState(false);
   /**
@@ -100,6 +105,15 @@ export default function SequenceView({
     if (document.activeElement === box) box.setSelectionRange(0, box.value.length);
   }, [selected]);
 
+  // Map, panel, palette and footer selections should reveal their start.
+  // Local clicks and drags stay anchored where the user is working.
+  useEffect(() => {
+    if (!selection || localSelection.current === selection) return;
+    anchor.current = selection.start;
+    const first = Math.floor(selection.start / perLine) * perLine;
+    ref.current?.querySelector(`[data-line="${first}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selection, perLine, ref]);
+
   // After moving with the keyboard, keep the cursor on screen.
   useEffect(() => {
     if (!revealAfterKey.current) return;
@@ -117,9 +131,9 @@ export default function SequenceView({
       if (onPlaceCursor) onPlaceCursor(to);
       else onSelect(null);
     } else {
-      onSelect({ start: Math.min(from, to), end: Math.max(from, to), strand: 1 });
+      selectHere({ start: Math.min(from, to), end: Math.max(from, to), strand: 1 });
     }
-  }, [onPlaceCursor, onSelect]);
+  }, [onPlaceCursor, onSelect, selectHere]);
 
   /** The position between bases under the pointer, or null if it is not over a line. */
   const positionAt = useCallback((clientX: number, clientY: number, fallback?: Element | null): number | null => {
@@ -302,6 +316,16 @@ export default function SequenceView({
     }
   };
 
+  const selectTrack = useCallback((range: Selection | null, context?: React.MouseEvent) => {
+    context?.preventDefault();
+    context?.stopPropagation();
+    setMenu(context ? { x: context.clientX, y: context.clientY } : null);
+    setTyped('');
+    anchor.current = range?.start ?? null;
+    input.current?.focus({ preventScroll: true });
+    selectHere(range);
+  }, [selectHere]);
+
   const onContextMenu = (e: React.MouseEvent) => {
     const position = positionAt(e.clientX, e.clientY, e.target as Element);
     if (position === null) return;
@@ -382,7 +406,7 @@ export default function SequenceView({
                 primerDraws={primerDraws}
                 showTranslation={showTranslation}
                 showFrames={showFrames}
-                onSelect={onSelect}
+                onSelect={selectTrack}
               />
               {highlight && (
                 <div
@@ -458,7 +482,7 @@ const LineContent = memo(function LineContent({
   primerDraws: PrimerDraw[];
   showTranslation: boolean;
   showFrames: boolean;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, context?: React.MouseEvent) => void;
 }) {
   const chunk = doc.seq.slice(start, start + width);
   const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
@@ -497,22 +521,29 @@ const LineContent = memo(function LineContent({
         <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
         <span className="whitespace-pre">{complement(chunk)}</span>
       </div>
-      {showFrames && FRAMES.map((frame) => (
-        <div key={`f${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
-            {`+${frame + 1}`}
-          </span>
-          <span className="whitespace-pre">{frameRow(doc, start, width, frame, 1)}</span>
-        </div>
-      ))}
-      {showFrames && FRAMES.map((frame) => (
-        <div key={`r${frame}`} className="flex opacity-70">
-          <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: `${GUTTER * charWidth}px` }}>
-            {`-${frame + 1}`}
-          </span>
-          <span className="whitespace-pre">{frameRow(doc, start, width, frame, -1)}</span>
-        </div>
-      ))}
+      {showFrames && ([1, -1] as const).map(strand => FRAMES.map(frame => {
+        const label = (strand === 1 ? '+' : '-') + (frame + 1);
+        return (
+          <div key={label} className="flex opacity-80">
+            <span className="shrink-0 pr-3 text-right text-[10px] opacity-60" style={{ width: GUTTER * charWidth }}>
+              {label}
+            </span>
+            <span className="relative whitespace-pre">
+              {Array.from(frameRow(doc, start, width, frame, strand), (letter, i) => {
+                if (letter === ' ') return letter;
+                const range = { start: start + i - 1, end: start + i + 2, strand };
+                return (
+                  <button key={i} className="cursor-pointer hover:bg-teal/40 focus-visible:bg-teal/40"
+                    aria-label={`Frame ${label}, ${letter}, bases ${range.start + 1}–${range.end}`}
+                    onClick={() => onSelect(range)} onContextMenu={e => onSelect(range, e)}>
+                    {letter}
+                  </button>
+                );
+              })}
+            </span>
+          </div>
+        );
+      }))}
       {translations.map((row) => (
         // Each residue is a coloured chevron over its own codon, pointing the
         // way the gene is read, as Benchling draws a translation.
@@ -522,13 +553,25 @@ const LineContent = memo(function LineContent({
           style={{ marginLeft: `${GUTTER * charWidth}px` }}
           title={`Translation of ${row.name}`}
         >
+          <button
+            className="absolute right-full top-0 h-full cursor-pointer truncate rounded px-1 text-right text-[10px] font-semibold leading-[14px] text-teal hover:bg-teal/15"
+            style={{ width: GUTTER * charWidth - 3 }}
+            title={`Select full translation of ${row.name} (${row.feature.start + 1}–${row.feature.end})`}
+            aria-label={`Select full translation of ${row.name}`}
+            onClick={() => onSelect(row.feature)}
+            onContextMenu={e => onSelect(row.feature, e)}
+          >{row.name}</button>
           {row.residues.map((residue) => {
+            const range = { start: residue.from, end: residue.from + 3, strand: row.strand };
             const span = (residue.end - residue.start) * charWidth;
             const tip = Math.min(3.5, span * 0.3);
             return (
-              <span
+              <button
                 key={residue.start}
-                className="absolute top-0 h-[14px] text-center text-[10px] leading-[14px] text-navy"
+                aria-label={`${row.name}, ${residue.letter}${residue.index}, bases ${range.start + 1}–${range.end}`}
+                onClick={e => onSelect(e.detail >= 2 ? row.feature : range)}
+                onContextMenu={e => onSelect(range, e)}
+                className="absolute top-0 h-[14px] cursor-pointer text-center hover:brightness-90 focus-visible:brightness-75 text-[10px] leading-[14px] text-navy"
                 style={{
                   left: `${(residue.start - start) * charWidth}px`,
                   width: `${span}px`,
@@ -540,7 +583,7 @@ const LineContent = memo(function LineContent({
                 title={`${residue.letter} at ${row.name}`}
               >
                 {residue.letter}
-              </span>
+              </button>
             );
           })}
         </div>
@@ -990,11 +1033,12 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
 }
 
 interface TranslationRow {
+  feature: Selection;
   featureId: string;
   name: string;
   strand: Strand;
   /** One entry per codon that shows on this line, clipped to it. */
-  residues: Array<{ start: number; end: number; letter: string }>;
+  residues: Array<{ from: number; index: number; start: number; end: number; letter: string }>;
 }
 
 const CODING_TYPES = new Set(['CDS', 'gene', 'mat_peptide', 'sig_peptide']);
@@ -1021,10 +1065,10 @@ export function translationRows(doc: DnaSequence, lineStart: number, width: numb
       const to = from + 3;
       const start = Math.max(from, lineStart);
       const end = Math.min(to, lineEnd);
-      if (end > start) residues.push({ start, end, letter: protein[codon] as string });
+      if (end > start) residues.push({ from, index: codon + 1, start, end, letter: protein[codon] as string });
     }
 
-    if (residues.length > 0) rows.push({ featureId: f.id, name: f.name, strand: f.strand, residues });
+    if (residues.length > 0) rows.push({ feature: { start: f.start, end: f.end, strand: f.strand }, featureId: f.id, name: f.name, strand: f.strand, residues });
   }
   return rows;
 }

@@ -90,3 +90,10 @@ Choose **Save note** (Ctrl/Cmd+S) to download an editable `.ligatenote` file. Us
 **Print note** opens a preview with title, date and time, page numbers, table coordinates, images and linked record options. **Print selection** uses highlighted text within one block or the checked blocks in document order. Highlighted text takes priority. Choose **Save HTML** in the preview to make a standalone copy, or use **Print** for the system printer or PDF dialog. Pagination depends on the print engine.
 
 Use **Split** to see the map and sequence together. Ctrl/Cmd+K accepts a one-based position, an exact base string, an open filename or a command. The PCR tab in the cloning window opens the existing primer design tool. Switching methods resets the form.
+
+### Selecting translations and map regions
+
+- Click a colored amino acid to select its three bases. Either half of a wrapped codon selects the same three bases. In the six-frame display, click the amino acid letter.
+- Click the translation name at the left of a row or double-click a colored amino acid to select its entire feature. Right-click the name or a residue to open the sequence menu for that range.
+- Click a map label or drag along a backbone. Split view reveals the selected region. Click Start or End in the status bar to return to the selection.
+- Map selections use a single continuous interval between coordinates. They cannot wrap across the circular origin.

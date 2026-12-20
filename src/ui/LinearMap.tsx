@@ -1,3 +1,4 @@
+import { useMapDrag } from './useMapDrag';
 import { useMemo } from 'react';
 import type { CutSite } from '../core/enzymes';
 import { groupByEnzyme } from '../core/enzymes';
@@ -40,6 +41,11 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
   const rows = useMemo(() => packRows(doc.features), [doc.features]);
   const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
 
+  const drag = useMapDrag(n, onSelect, (x, y, initial) => {
+    if (initial && Math.abs(y - AXIS_Y) > 12) return null;
+    return (x - LEFT) / TRACK;
+  });
+
   if (n === 0) {
     return <p className="p-6 text-[13px] opacity-60">{`${doc.name} has no bases yet.`}</p>;
   }
@@ -52,12 +58,12 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
 
   return (
     <div className="h-full overflow-auto p-4">
-      <svg
+      <svg {...drag}
         viewBox={`0 0 ${WIDTH} ${height}`}
         width="100%"
         role="img"
         aria-label={`Linear map of ${doc.name}`}
-        className="max-w-[1100px]"
+        className="max-w-[1100px] touch-none select-none"
       >
         {/* Enzyme sites: a name, a drop line, and a tick on the backbone. */}
         {sites.map((site, i) => {
@@ -65,7 +71,8 @@ export default function LinearMap({ doc, cutSites, onlyUniqueCutters, selection,
           const row = siteRows.get(i) ?? 0;
           const labelY = AXIS_Y - 24 - (topHeight - 1 - row) * 14;
           return (
-            <g key={`${site.enzyme.name}-${site.topCut}-${i}`}>
+            <g key={`${site.enzyme.name}-${site.topCut}-${i}`} className="cursor-pointer hover:underline"
+              onClick={() => onSelect({ start: site.siteStart, end: Math.min(n, site.siteStart + site.enzyme.size), strand: site.strand })}>
               <text x={at} y={labelY} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>
                 {`${site.enzyme.name} (${site.topCut + 1})`}
               </text>
