@@ -416,6 +416,7 @@ test('walks the primer wizard and keeps the pair in the repository', async ({ pa
   await expect(page.getByRole('cell', { name: /GAATTC/ })).toBeVisible();
   await page.getByRole('button', { name: 'Save both primers' }).click();
   await expect(page.getByRole('cell', { name: 'pDemo_F' }).first()).toBeVisible();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByText('Primer repository')).toBeVisible();
   await expect(page.getByText('2 kept')).toBeVisible();
 });
@@ -426,6 +427,7 @@ test('imports primers pasted from a spreadsheet', async ({ page }) => {
   await page.getByLabel('Primer table').fill('Name\tSequence\nM13 fwd\tGTAAAACGACGGCCAGT\nMCS fwd\tGAATTCGAGCTCGGTACCCGG');
   await expect(page.getByText(/Reading names from Name/)).toBeVisible();
   await page.getByRole('button', { name: 'Import 2 primers' }).click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByText('2 kept')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'M13 fwd', exact: true })).toBeVisible();
 });
@@ -464,6 +466,7 @@ test('undoes an edit to the sequence, and redoes it', async ({ page }) => {
 
 test('a primer edited in the repository changes on the sequence too', async ({ page }) => {
   await page.getByRole('button', { name: 'Primers', exact: true }).click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await page.getByLabel('New primer name').fill('oBLR10');
   await page.getByLabel('New primer sequence').fill('TTTACACTTTATGCTTCCGGCTCG');
   await page.getByRole('button', { name: 'add', exact: true }).click();
@@ -473,12 +476,14 @@ test('a primer edited in the repository changes on the sequence too', async ({ p
   await page.getByLabel('Name of oBLR10').fill('oBLR11');
   await expect(page.getByLabel('Name of oBLR11')).toHaveValue('oBLR11');
   // The sequence carries the same primer, not a copy, so its name follows.
+  await page.getByRole('tab',{name:'Primers'}).click();
   await expect(page.getByRole('cell', { name: 'oBLR11', exact: true }).first()).toBeVisible();
   await expect(page.locator('[data-primer-id]').filter({hasText:'oBLR11'}).first()).toBeVisible();
 });
 
 test('orders primers the way their names read', async ({ page }) => {
   await page.getByRole('button', { name: 'Primers', exact: true }).click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   for (const [name, seq] of [['oBLR9', 'AAAACCCCGGGGTTTTAAAA'], ['oBLR215', 'CCCCGGGGTTTTAAAACCCC'], ['oBLR10', 'GGGGTTTTAAAACCCCGGGG']]) {
     await page.getByLabel('New primer name').fill(name as string);
     await page.getByLabel('New primer sequence').fill(seq as string);

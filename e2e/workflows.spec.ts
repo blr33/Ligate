@@ -24,13 +24,14 @@ test('paste a notebook range and attach selected sheet rows once',async ({page,c
   await expect(page.getByLabel('Row 1, Name')).toBeHidden();
   await page.getByRole('complementary').getByText('pDemo',{exact:true}).first().click();
   await page.getByRole('button',{name:'Primers',exact:true}).click();
-  await page.getByText('Attach from sheet').click();
+  await page.getByText('Attach existing').click();
   await page.getByLabel('Primer source').selectOption('0');
   await expect(page.getByLabel('Attach Other')).toBeDisabled();
   await page.getByLabel('Attach Example').check();
   await page.getByText('Attach selected (1)').click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByLabel('Name of Example')).toBeVisible();
-  await page.getByText('Attach from sheet').click();
+  await page.getByText('Attach existing').click();
   await expect(page.getByLabel('Attach Example')).toBeDisabled();
   await page.getByText('Cancel',{exact:true}).click();
   await page.getByRole('button',{name:'Export files'}).click();
@@ -87,6 +88,7 @@ test('create from selection, switch strand, save and return to the same selectio
   await page.getByLabel('Name',{exact:true}).press('Enter');
   await expect(editor).toHaveValue(before);
   await page.getByRole('button',{name:'Primers',exact:true}).click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByLabel('Name of From selection')).toBeVisible();
 });
 

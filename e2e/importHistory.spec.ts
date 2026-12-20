@@ -82,7 +82,7 @@ test('create forward primer shows errors, colors, and persisted placement',async
 
 test('sheet source, headings and extra columns are visible and searchable',async({page})=>{
   await page.getByRole('button',{name:'Primers',exact:true}).click();
-  await page.getByText('Attach from sheet').click();
+  await page.getByText('Attach existing').click();
   await page.getByLabel('Primer source').selectOption('file');
   await page.getByLabel('Paste primer sheet').fill("Name\tSequence (5' -> 3')\tParent plasmid\tOrdered?\nExample\tacgtacgtacgt\tProject42\ty");
   await expect(page.getByText('Clipboard / Pasted sheet')).toBeVisible();
@@ -92,6 +92,7 @@ test('sheet source, headings and extra columns are visible and searchable',async
   await expect(table).toContainText('acgtacgtacgt');
   await table.getByLabel('Attach Example').check();
   await page.getByText('Attach selected (1)').click();
+  await page.getByRole('tab',{name:'Repository'}).click();
   await expect(page.getByLabel('Name of Example')).toBeVisible();
 });
 

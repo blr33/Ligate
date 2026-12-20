@@ -65,11 +65,17 @@ export function findMatches(haystack: string, needle: string, circular = false):
 const MAX_HITS_PER_ITEM = 20;
 
 /** Search everything open. An empty query finds nothing. */
-export function search(items: Item[], raw: string): SearchResult {
+export type SearchMode='All'|'Files'|'Features'|'Bases';
+export function search(items: Item[], raw: string,mode:SearchMode='All'): SearchResult {
   const trimmed = raw.trim();
   if (trimmed === '') return { hits: [], asSequence: false, query: '' };
 
-  if (readsAsBases(trimmed)) {
+  if(mode==='Bases'){
+    const query=trimmed.toUpperCase().replace(/\s/g,'').replaceAll('U','T');
+    if(!/^[ACGTRYSWKMBDHVN]+$/.test(query))return {hits:[],asSequence:true,query};
+    return {hits:sequenceHits(items.filter(isDna),query).filter(h=>h.kind==='sequence'),asSequence:true,query};
+  }
+  if (mode==='All' && readsAsBases(trimmed)) {
     const query = normalizeSeq(trimmed).replace(/U/g, 'T');
     return { hits: sequenceHits(items, query), asSequence: true, query };
   }
@@ -78,12 +84,13 @@ export function search(items: Item[], raw: string): SearchResult {
   const hits: SearchHit[] = [];
 
   for (const item of items) {
-    if (item.name.toLowerCase().includes(needle)) {
+    if (mode!=='Features' && item.name.toLowerCase().includes(needle)) {
       hits.push({ itemId: item.id, itemName: item.name, kind: 'name', detail: kindOf(item) });
     }
+    if(mode==='Files')continue;
     if (isDna(item)) {
       for (const feature of item.features) {
-        if (feature.name.toLowerCase().includes(needle)) {
+        if (feature.name.toLowerCase().includes(needle) || feature.type.toLowerCase().includes(needle)) {
           hits.push({
             itemId: item.id, itemName: item.name, kind: 'feature',
             start: feature.start, end: feature.end, strand: feature.strand,
@@ -97,6 +104,7 @@ export function search(items: Item[], raw: string): SearchResult {
         }
       }
     }
+    if(mode==='Features')continue;
     if (isProtein(item) && /^[A-Za-z*]{4,}$/.test(trimmed)) {
       // A run of letters that are all residue codes is looked for in the chain
       // as well as in the name, since that is how a protein is searched for.
@@ -145,7 +153,8 @@ function sequenceHits(items: Item[], query: string): SearchHit[] {
   for (const item of items) {
     if (isDna(item)) {
       const circular = item.topology === 'circular';
-      for (const at of findMatches(item.seq, query, circular).slice(0, MAX_HITS_PER_ITEM)) {
+      const sequence=item.molecule==='rna'?item.seq.replaceAll('U','T'):item.seq;
+      for (const at of findMatches(sequence, query, circular).slice(0, MAX_HITS_PER_ITEM)) {
         hits.push({
           itemId: item.id, itemName: item.name, kind: 'sequence',
           start: at, end: at + query.length, strand: 1,
@@ -153,7 +162,7 @@ function sequenceHits(items: Item[], query: string): SearchHit[] {
         });
       }
       if (reverse !== query) {
-        for (const at of findMatches(item.seq, reverse, circular).slice(0, MAX_HITS_PER_ITEM)) {
+        for (const at of findMatches(sequence, reverse, circular).slice(0, MAX_HITS_PER_ITEM)) {
           hits.push({
             itemId: item.id, itemName: item.name, kind: 'sequence',
             start: at, end: at + query.length, strand: -1,

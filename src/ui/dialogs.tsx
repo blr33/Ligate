@@ -1,3 +1,4 @@
+import {RepositoryDestination} from './RepositoryContext';
 import {FileDrop} from './FileDrop';
 import {importFile,OPENABLE_EXTENSIONS} from '../core/formats';
 import {readRecord} from './projectFiles';
@@ -171,6 +172,7 @@ export function AddPrimerDialog({ doc, selection, strand: initial = 1, onAdd, on
         <button className={buttonClass} onClick={()=>{setSequence(region);setTail(null);}}>Reset to selection</button>
         <label><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/> Save to repository</label>
       </div>
+      <RepositoryDestination enabled={keep}/>
 
       <div className="mt-3 flex items-center gap-3 text-xs">
         <label className="shrink-0">Overhang <input type="number" min={0} max={clean.length} className="w-14 rounded border border-current/15 px-1 py-1"
@@ -234,6 +236,7 @@ export function DesignPrimersDialog({ doc, selection, onAdd, onClose }: {
         </>
       }
     >
+      <RepositoryDestination enabled={false}/>
       <p className="mb-3 opacity-65">
         {selection
           ? `A pair that amplifies bases ${formatBases(region.start + 1)}–${formatBases(region.end)} (${formatBases(region.end - region.start)} bp).`

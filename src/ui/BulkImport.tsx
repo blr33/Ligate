@@ -28,7 +28,9 @@ async function convert(path:string,bytes:Uint8Array):Promise<Row>{
     attachment:{name,data},links:[],blocks:[{id:newId('block'),kind:'text',text:'Imported from '+path}]}]};
 }
 
-export function BulkImport({close,initial}:{close:()=>void;initial:File[]}){
+export function BulkImport({close,initial,workspace,guide}:{close:()=>void;initial:File[];workspace:string;guide:boolean}){
+  const [help,setHelp]=useState(guide);
+  const [step,setStep]=useState(0);
   const store=useStore();
   const [rows,setRows]=useState<Row[]>([]);
   const [issues,setIssues]=useState<string[]>([]);
@@ -80,11 +82,30 @@ export function BulkImport({close,initial}:{close:()=>void;initial:File[]}){
     }
     return parts.join(' / ');
   }
+  const destination=[workspace||'Browser storage',parent&&folderLabel(parent),root.trim()].filter(Boolean).join(' / ');
+  const steps=[
+    ['Export from Benchling',<>Open your avatar menu in Benchling and choose <b>Data Export → All Items</b>. Choose the projects or folders and an entry format. You can also right-click one folder and choose <b>Export</b>. Download the ZIP using the email link. Keep the original ZIP as a backup. <a className="underline" target="_blank" rel="noreferrer" href="https://help.benchling.com/hc/en-us/articles/39943855017229-Share-data-in-Benchling">Benchling export guide</a></>],
+    ['Choose a location',<>For local files, set a workspace using <b>File Explorer → Set path</b> before importing. Drop the ZIP here or pick an extracted folder. Choose a destination and name the new folder. Ligate recreates subfolders containing files and omits empty folders.</>],
+    ['Review the conversion',<>GenBank, SnapGene DNA, FASTA and other recognized sequences become editable <b>.ligate</b> records. One source may create multiple records. PDF, HTML, CSV and unrecognized files become downloadable attachments in <b>.ligatenote</b> entries. For editable sequences, include sequence exports. Import primer CSVs separately from the repository.</>],
+    ['Import and verify',<>Review warnings and counts before choosing <b>Import</b>. Split large archives into batches of at most 1,000 ZIP entries and 200 MB expanded. Use <b>Save</b> if autosave is off. Check the folder in File Explorer and open a few records. Undo reverses the import. This is a local copy with no ongoing sync.</>],
+  ] as const;
   return <Modal title="Import from Benchling" wide onClose={close} footer={<>
     <button className={buttonClass} onClick={close}>Cancel</button>
     <button disabled={busy||!rows.length||!root.trim()||duplicate} className={primaryButtonClass} onClick={commit}>Import {records.length} records</button>
   </>}>
-    <p className="mb-3">In Benchling, choose Data Export → All Items and select a project or folder. Open the exported ZIP here.</p>
+    <div className="mb-3 flex items-center justify-between gap-2">
+      <span>Import an exported ZIP, a folder, or individual files.</span>
+      <button className="font-medium text-emerald-700 dark:text-teal" aria-expanded={help} onClick={()=>setHelp(!help)}>{help?'Hide help':'Help'}</button>
+    </div>
+    {help&&<section aria-label="Benchling import guide" className="mb-3 space-y-2 rounded-lg bg-teal/10 p-4 leading-relaxed">
+      <div className="text-[11px] uppercase tracking-wide">Step {step+1} of {steps.length}</div>
+      <h3 className="text-sm font-semibold">{steps[step]![0]}</h3>
+      <p>{steps[step]![1]}</p>
+      <div className="flex justify-between">
+        <button className="disabled:opacity-30" disabled={!step} onClick={()=>setStep(step-1)}>Back</button>
+        <button className="font-semibold" onClick={()=>step===steps.length-1?setHelp(false):setStep(step+1)}>{step===steps.length-1?'Done':'Next'}</button>
+      </div>
+    </section>}
     <FileDrop folders accept=".zip,.gb,.gbk,.fa,.fasta,.dna,.pdf,.html,.csv" formats="Benchling ZIP or individual files" compact={!!rows.length} load={load}/>
     <label className="mb-3 block cursor-pointer text-center text-teal">Choose an extracted folder
       <input className="sr-only" type="file" multiple ref={node=>{node?.setAttribute('webkitdirectory','');}}
@@ -92,15 +113,18 @@ export function BulkImport({close,initial}:{close:()=>void;initial:File[]}){
     </label>
     <div className="mb-3 grid grid-cols-2 gap-3">
       <label>Destination<select className={inputClass} value={parent} onChange={e=>setParent(e.target.value)}>
-        <option value="">Project root</option>{store.folders.map(f=><option key={f.id} value={f.id}>{folderLabel(f.id)}</option>)}
+        <option value="">Workspace root</option>{store.folders.map(f=><option key={f.id} value={f.id}>{folderLabel(f.id)}</option>)}
       </select></label>
       <label>New folder<input className={inputClass} value={root} onChange={e=>setRoot(e.target.value)}/></label>
+    </div>
+    <div className="mb-2 break-all rounded bg-current/5 px-3 py-2"><b>Import location</b> · {destination}
+      {!workspace&&<p>Browser storage only. Set a workspace folder to write local files.</p>}
     </div>
     {duplicate&&<p role="alert">This folder exists. Choose another name.</p>}
     <p className="mb-2 opacity-75">Sequence files open as editable records. Other files are preserved as downloadable attachments in notebook entries. Set a project folder before importing large archives.</p>
     {!!issues.length&&<div role="alert" className="max-h-20 overflow-auto text-red-600">{issues.map((m,i)=><div key={i}>{m}</div>)}</div>}
     {!!rows.length&&<div className="max-h-52 overflow-auto border-t border-current/10">
-      {rows.map((r,i)=><div key={i} className="flex justify-between gap-4 border-b border-current/10 py-1.5"><span className="break-all">{r.path}</span><span className="shrink-0 opacity-60">{r.attachment?'Attachment':r.records.length+' editable'}</span></div>)}
+      {rows.map((r,i)=><div key={i} className="flex justify-between gap-4 border-b border-current/10 py-1.5"><span className="break-all">{r.path}</span><span className="shrink-0 opacity-60">{r.attachment?'Attachment · .ligatenote':r.records.length+' editable · .ligate'}</span></div>)}
     </div>}
   </Modal>;
 }

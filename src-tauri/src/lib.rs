@@ -63,7 +63,8 @@ fn operate(root:&Path, relative:&str, action:&str, text:Option<String>, expected
         if path.is_dir() && fs::read_dir(&path)?.next().is_none() { fs::remove_dir(&path)?; }
         return Ok(None);
     }
-    if relative!="Ligate.project.json" && !relative.ends_with(".ligate") && !relative.ends_with(".ligatenote") {
+    if relative!="Ligate.project.json" && relative.rsplit('/').next()!=Some("Primers.csv")
+        && !relative.ends_with(".ligate") && !relative.ends_with(".ligatenote") {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let current = load(&path)?;

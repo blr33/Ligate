@@ -99,3 +99,24 @@ test('do not initialize an unrelated directory',async({page})=>{
   await expect(page.getByRole('alert')).toContainText('Choose an empty folder');
   expect(await page.evaluate(async()=> (await navigator.storage.getDirectory()).getFileHandle('Ligate.project.json').then(()=>true,()=>false))).toBe(false);
 });
+
+test('compact explorer reveals the active path and import help preserves the destination',async({page})=>{
+  await page.goto('/');
+  const tree=page.getByRole('complementary').filter({hasText:'File Explorer'});
+  await expect(tree.getByLabel('Active file path')).toContainText('Example project / pDemo');
+  await tree.getByLabel('Collapse all folders').click();
+  await expect(tree.locator('[data-file-id]')).toHaveCount(0);
+  await tree.getByLabel('Reveal active file').click();
+  await expect(tree.locator('[aria-current=true]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tree.getByRole('button',{name:'Example project',exact:true})).toBeFocused();
+  await tree.getByText('Benchling import help').click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Export from Benchling')).toBeVisible();
+  await dialog.getByLabel('New folder').fill('Trial folder');
+  for(let i=0;i<3;i++)await dialog.getByText('Next',{exact:true}).click();
+  await dialog.getByText('Done',{exact:true}).click();
+  await expect(dialog).toContainText('Browser storage / Trial folder');
+  await dialog.getByRole('button',{name:'Help',exact:true}).click();
+  await expect(dialog.getByLabel('Benchling import guide')).toBeVisible();
+});

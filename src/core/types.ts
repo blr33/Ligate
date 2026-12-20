@@ -20,6 +20,10 @@ export interface Feature {
 }
 
 export interface Primer {
+  /** Absent for the global repository in this workspace. */
+  repositoryId?:string;
+  /** Optional group local to this sequence. */
+  pairId?:string;
   /** Document-local annotation. Edge is a 0-based boundary at the 3′ end. */
   site?: {edge:number;strand:Strand};
   author?:string;

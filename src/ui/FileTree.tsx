@@ -41,7 +41,32 @@ export default function FileTree(props: Props) {
 
   return (
     <div
-      className="min-h-0 flex-1 overflow-auto pb-6 text-[12px]"
+      className="min-h-0 flex-1 overflow-auto py-1 text-[12px]"
+      onKeyDown={e=>{
+        if(!(e.target instanceof HTMLButtonElement)||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+        const row=e.target.closest<HTMLElement>('[data-folder-id],[data-file-id]');
+        if(!row)return;
+        e.preventDefault();
+        const rows=[...e.currentTarget.querySelectorAll<HTMLElement>('[data-folder-id],[data-file-id]')];
+        const index=rows.indexOf(row);
+        const toggle=row.querySelector<HTMLButtonElement>('[aria-expanded]');
+        const expanded=toggle?.getAttribute('aria-expanded')==='true';
+        if(toggle && ((e.key==='ArrowLeft' && expanded)||(e.key==='ArrowRight' && !expanded))){
+          toggle.click();
+          return;
+        }
+        let next=index;
+        if(e.key==='Home')next=0;
+        if(e.key==='End')next=rows.length-1;
+        if(e.key==='ArrowDown')next++;
+        if(e.key==='ArrowUp')next--;
+        if(e.key==='ArrowRight'&&expanded&&row.parentElement?.contains(rows[index+1]??null))next++;
+        if(e.key==='ArrowLeft'){
+          const parent=row.parentElement?.parentElement?.closest('[data-branch]');
+          if(parent)next=rows.findIndex(el=>el.parentElement===parent);
+        }
+        rows[next]?.querySelector<HTMLButtonElement>('button:not([aria-expanded])')?.focus();
+      }}
       onDragOver={(e) => { e.preventDefault(); setDropTarget(null); }}
       onDrop={(e) => {
         const id = e.dataTransfer.getData('text/ligate-item');
@@ -71,13 +96,14 @@ function FolderRow({
   const open = !collapsed.includes(folder.id);
   const inside = items.filter((i) => folderOf[i.id] === folder.id);
   const children = folders.filter((f) => f.parentId === folder.id);
-  const count = inside.length;
+  const count = inside.length+children.length;
 
   return (
-    <div>
+    <div data-branch className="relative">
+      {open&&<div aria-hidden className="pointer-events-none absolute inset-y-0 top-6 border-l border-current/10" style={{left:10+depth*12}}/>}
       <div
         className={[
-          'group flex items-center gap-1.5 rounded px-1 py-1.5',
+          'group flex items-center gap-1.5 rounded px-1 py-1',
           destinationId===folder.id?'bg-teal/10':'',
           dropTarget === folder.id ? 'bg-teal/25' : 'hover:bg-current/5',
         ].join(' ')}
@@ -163,6 +189,7 @@ function ItemRow({ node, depth, activeId, onOpen, ...rest }: Props & { node: Lin
         <span aria-hidden className="shrink-0 opacity-60">{markFor(item)}</span>
         <button
           className="min-w-0 flex-1 truncate text-left"
+          aria-current={item.id===activeId?true:undefined}
           title={relation ? `${itemTypeLabel(item)}, ${relation} the sequence above` : itemTypeLabel(item)}
           onClick={() => onOpen(item.id)}
         >

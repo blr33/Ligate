@@ -154,3 +154,12 @@ Undo and Redo in the top bar cover edits, selections, display options, zoom, rot
 ### Moving a workspace
 
 Wait for **Saved** and close Ligate before moving the workspace. Keep its index and versions directory with it. Choose the new location in File Explorer. If you reorganized individual files externally, Ligate checks missing paths against record IDs on reopen. It stops if a record is missing or ambiguous. For details see [moving and renaming](FILE_FORMAT.md#moving-and-renaming).
+
+### Navigating and editing a workspace
+
+- In File Explorer, use arrow keys to navigate, Enter to open, and the crosshair to reveal the active file. **Benchling import help** walks through export, conversion, and where records will be saved.
+- **Option+F** opens search. Choose the workspace, a project, a folder or the current file. Use Files for names, Features for annotations and attached primer names, or Bases for DNA and RNA. Bases accepts short queries.
+- Zoom in on either map to see bases. Click between letters and move with Left and Right. Shift extends the selection. In Sequence Map, right-click a cursor to insert bases or a DNA file, or change the numbering origin on a circular record. Inserting a file copies its bases only.
+- Option+C, Option+X and Option+V are sequence clipboard shortcuts. The standard Command and Ctrl shortcuts remain available.
+- Open the book icon for global and project primer repositories. See [storage details](FILE_FORMAT.md#primer-repositories).
+- **Settings → Autosave** controls the timer. With autosave off, use Save before closing. Browser-only recovery follows the same setting.

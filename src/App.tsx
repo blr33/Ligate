@@ -1,3 +1,5 @@
+import {RepositoryContext} from './ui/RepositoryContext';
+import {CopyNotice,copied} from './ui/CopyNotice';
 import {ExplorerDialog,type ExplorerAction} from './ui/ExplorerDialogs';
 import {droppedFiles} from './ui/FileDrop';
 import {Launcher,type Group} from './ui/Launcher';
@@ -5,7 +7,7 @@ import {BulkImport} from './ui/BulkImport';
 import {PrimerCard} from './ui/PrimerCard';
 import {Versions,manualSave} from './ui/Versions';
 import { ProjectLocation } from './ui/ProjectLocation';
-import { readRecord } from './ui/projectFiles';
+import { readRecord,repositoryPath } from './ui/projectFiles';
 import {serializeRecord} from './core/recordFile';
 import { ActionMenu, type Action } from './ui/ActionMenu';
 import { AttachDialog } from './ui/PrimerReview';
@@ -40,7 +42,7 @@ import {
   CompositionView, ImportDialog, type NewItemKind, NewItemDialog, NotebookView, PasteBasesDialog,
   ProteinView, TranslateDialog,
 } from './ui/items';
-import { asForm, SEQUENCE_FORM_LABELS } from './core/edit';
+import { cleanPastedBases, asForm, SEQUENCE_FORM_LABELS } from './core/edit';
 import { oligosToCsv, oligosToPrimers, parseOligoTable } from './core/oligos';
 import { alignReadsToTemplate } from './core/msa';
 import { isAb1, parseRead, type SangerRead } from './core/sanger';
@@ -84,12 +86,20 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [popup,setPopup]=useState<{x:number;y:number;label:string;actions:Action[];trigger?:HTMLElement}|null>(null);
   const [launcher,setLauncher]=useState<HTMLElement|null>(null);
+  const [guide,setGuide]=useState(false);
   const [bulk,setBulk]=useState<File[]|null>(null);
   const [overZip,setOverZip]=useState(false);
   const [historyItem,setHistoryItem]=useState<Item|null>(null);
   const [translationStrand,setTranslationStrand]=useState<Strand|null>(null);
   const [explorer,setExplorer]=useState<ExplorerAction|null>(null);
   const [workspacePath,setWorkspacePath]=useState('');
+  const [repositoryOpen,setRepositoryOpen]=useState(false);
+  useEffect(()=>{if(store.panel==='primers')setRepositoryOpen(false);},[store.panel]);
+  const [scope,setScope]=useState('');
+  const projects=store.folders.filter(f=>f.project||store.oligos.some(p=>p.repositoryId===f.id));
+  const repositoryId=projects.find(p=>p.id===scope)?.id;
+  const saved=useMemo(()=>store.oligos.filter(p=>p.repositoryId===repositoryId),[store.oligos,repositoryId]);
+  const csvPath=useMemo(()=>repositoryPath(store,repositoryId),[store.folders,repositoryId]);
   const folderTrigger=useRef<HTMLButtonElement>(null);
   const chooseFolder=()=>folderTrigger.current?.click();
   const newProject=()=>setExplorer({kind:'project'});
@@ -175,8 +185,9 @@ export default function App() {
   );
 
   const copy = useCallback((text: string, what: string) => {
-    void navigator.clipboard?.writeText(text);
-    store.say(`Copied ${what}.`);
+    if(!text)return;
+    if(!navigator.clipboard)return store.say('Clipboard unavailable.');
+    void navigator.clipboard.writeText(text).then(()=>copied(text),()=>store.say('Could not copy '+what+'.'));
   }, [store]);
 
   const download = useCallback((text: string, filename: string) => {
@@ -271,7 +282,7 @@ export default function App() {
           primerWizard: () => setDialog('wizard'),
           attachPrimers: () => setDialog('attach'),
           importPrimers: () => setDialog('oligos'),
-          exportPrimers: () => download(oligosToCsv(store.oligos), 'primers.csv'),
+          exportPrimers: () => download(oligosToCsv(saved), 'primers.csv'),
           detectFeatures: () => setDialog('detect'),
           findOrfs: () => setDialog('orfs'),
           simulateGel: () => setDialog('gel'),
@@ -286,8 +297,49 @@ export default function App() {
           chooseEnzymeSet: () => setDialog('enzymes'),
         },
       }),
-    [doc, item, store, selectedText, copy, download, createPrimer, askBeforeDeleting],
+    [doc, item, store, saved, selectedText, copy, download, createPrimer, askBeforeDeleting],
   );
+
+  // Option changes event.key on macOS. Use physical keys for these aliases.
+  useEffect(()=>{
+    function option(e:KeyboardEvent){
+      if(!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.isComposing||e.repeat||e.defaultPrevented)return;
+      if(!['KeyF','KeyC','KeyX','KeyV'].includes(e.code)||document.querySelector('dialog[open],[role="dialog"]'))return;
+      const target=e.target as HTMLElement;
+      if(e.code==='KeyF'){
+        e.preventDefault();e.stopPropagation();
+        setRepositoryOpen(false);
+        store.setDisplay({searchOpen:true});
+        requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[aria-label="Search everything"]')?.select());
+        return;
+      }
+      if(!doc||target.isContentEditable||target.closest('input,select,textarea:not([data-seq-editor])'))return;
+      if(e.code!=='KeyV'&&!selectedText)return;
+      e.preventDefault();e.stopPropagation();
+      const {selection,cursor}=store;
+      const unchanged=()=>{
+        const state=useStore.getState();
+        return state.active()===doc && state.selection===selection && state.cursor===cursor;
+      };
+      const failed=()=>store.say('Clipboard unavailable. Use the standard Command or Ctrl shortcut.');
+      if(!navigator.clipboard)return failed();
+      if(e.code==='KeyV'){
+        void navigator.clipboard.readText().then(raw=>{
+          if(!unchanged())return;
+          const {bases,rejected}=cleanPastedBases(raw);
+          if(!bases||rejected)return store.say('No valid sequence to paste.');
+          askBeforeTyping(bases);
+        },failed);
+      }else{
+        void navigator.clipboard.writeText(selectedText).then(()=>{
+          copied(selectedText);
+          if(e.code==='KeyX'&&unchanged())askBeforeDeleting('backward');
+        },failed);
+      }
+    }
+    window.addEventListener('keydown',option,true);
+    return ()=>window.removeEventListener('keydown',option,true);
+  },[doc,selectedText,store,askBeforeTyping,askBeforeDeleting]);
 
   // Menu shortcuts, so the keyboard reaches everything the menus do.
   useEffect(() => {
@@ -390,12 +442,70 @@ export default function App() {
     }
   }
 
+  const activePath=useMemo(()=>{
+    if(!item)return '';
+    const trail=[item.name];
+    let id:string|undefined=store.folderOf[item.id];
+    const seen=new Set<string>();
+    while(id&&!seen.has(id)){
+      seen.add(id);
+      const folder=store.folders.find(f=>f.id===id);
+      if(!folder)break;
+      trail.unshift(folder.name);
+      id=folder.parentId??undefined;
+    }
+    return trail.join(' / ');
+  },[item,store.folders,store.folderOf]);
+
   const visibleItems = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return store.items().filter((i) => i.name.toLowerCase().includes(needle));
   }, [store, filter]);
 
+  const csvLocation=(id?:string)=>{
+    const file=id===repositoryId?csvPath:repositoryPath(store,id);
+    return workspacePath?workspacePath+'/'+file:'Browser storage · No CSV on disk';
+  };
+  const repositorySelector=<div><label className="flex items-center gap-2 text-xs">Repository
+    <select className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1" aria-label="Primer repository scope"
+      value={repositoryId??''} onChange={e=>setScope(e.target.value)}>
+      <option value="">Global · All projects in workspace</option>
+      {projects.map(f=><option key={f.id} value={f.id}>Project · {f.name}</option>)}
+    </select>
+  </label><div className="mt-1 break-all text-[11px] opacity-70">{csvLocation(repositoryId)}</div></div>;
+  const repository=<div className="text-xs">
+    <div className="space-y-2 p-3">
+      {repositorySelector}
+
+      {workspacePath?<p className="opacity-60">{saved.length?'CSV updates on save. Edit here or import changes.':'CSV created when the first primer is saved.'}</p>:
+        <button className="underline" onClick={chooseFolder}>Choose workspace folder for {csvPath}</button>}
+    </div>
+                <PrimerLibrary
+                  doc={doc}
+                  oligos={saved}
+                  onUse={store.usePrimerHere}
+                  onChange={store.updateOligo}
+                  onRemove={store.removeOligo}
+                  onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence,repositoryId }])}
+                  onImportText={(text) => {
+                    const table = parseOligoTable(text);
+                    store.addOligos(oligosToPrimers(table.rows).map(p=>({...p,repositoryId})));
+                    store.say(table.rows.length === 0
+                      ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
+                      : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
+                  }}
+                  onExport={()=>download(oligosToCsv(saved),'Primers.csv')}
+                  onSelect={store.select}
+                />
+  </div>;
+
   return (
+    <RepositoryContext.Provider value={{selector:repositorySelector,location:primer=>{
+      const source=primer.oligoId?store.oligos.find(p=>p.id===primer.oligoId):undefined;
+      if(!source)return 'Sequence only · '+(doc?.name??'');
+      const name=source.repositoryId?projects.find(p=>p.id===source.repositoryId)?.name??'Unavailable project':'Global';
+      return name+' · '+csvLocation(source.repositoryId);
+    }}}>
     <div
       onPointerDownCapture={store.beginGesture}
       onKeyDownCapture={store.beginGesture}
@@ -493,9 +603,10 @@ export default function App() {
         <ProjectLocation trigger={folderTrigger} onPath={setWorkspacePath}/>
       </header>
 
+      <CopyNotice/>
       <TabStrip />
       {launcher && <Launcher anchor={launcher} groups={creationGroups()} close={()=>setLauncher(null)}/>}
-      {bulk && <BulkImport initial={bulk} close={()=>setBulk(null)}/>}
+      {bulk && <BulkImport initial={bulk} guide={guide} workspace={workspacePath} close={()=>{setBulk(null);setGuide(false);}}/>}
       {popup && <ActionMenu {...popup} close={()=>setPopup(null)}/>}
       {historyItem && <Modal title={'Version history · '+historyItem.name} onClose={()=>setHistoryItem(null)}>
         <Versions id={historyItem.id} close={()=>setHistoryItem(null)}/>
@@ -505,19 +616,21 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Rail
           onNew={launch}
-          onSearch={() => store.setDisplay({searchOpen:!searchOpen})}
+          onRepository={()=>{setRepositoryOpen(!repositoryOpen);if(searchOpen)store.setDisplay({searchOpen:false});if(store.panel==='primers')store.setPanel(null);}}
+          repositoryOpen={repositoryOpen}
+          onSearch={() => {setRepositoryOpen(false);store.setDisplay({searchOpen:!searchOpen});}}
           searchOpen={searchOpen}
-          onProjects={() => store.setDisplay({sidebarOpen:!sidebarOpen,searchOpen:false})}
-          projectsOpen={sidebarOpen}
+          onProjects={() => {setRepositoryOpen(false);store.setDisplay({sidebarOpen:repositoryOpen||searchOpen||!sidebarOpen,searchOpen:false});}}
+          projectsOpen={sidebarOpen&&!repositoryOpen&&!searchOpen}
         />
 
         {searchOpen && (
-          <SearchPanel
+          <SearchPanel workspace={workspacePath}
             items={store.items()}
             onClose={() => store.setDisplay({searchOpen:false})}
             onOpen={(itemId, selection) => {
               store.setActive(itemId);
-              if (selection) {
+              if (selection && store.active()) {
                 store.setView('sequence');
                 store.select(selection);
               }
@@ -525,7 +638,11 @@ export default function App() {
           />
         )}
 
-        {sidebarOpen && (
+        {repositoryOpen&&<aside aria-label="Primer library" className="w-[min(480px,calc(100vw-48px))] shrink-0 overflow-auto border-r border-current/10 bg-white dark:bg-navy-700 max-[1100px]:absolute max-[1100px]:left-12 max-[1100px]:z-40 max-[1100px]:h-[85vh]">
+          <button className="float-right px-3 py-3" aria-label="Close repository" onClick={()=>setRepositoryOpen(false)}>×</button>
+          {repository}
+        </aside>}
+        {sidebarOpen && !repositoryOpen && !searchOpen && (
           <aside className="flex w-64 shrink-0 flex-col max-[960px]:absolute max-[960px]:left-12 max-[960px]:z-40 max-[960px]:h-[85vh] bg-white dark:bg-navy-700 border-r border-current/10">
             <div className="border-b border-current/10 px-3 py-2 text-xs">
               <div className="flex items-center justify-between">
@@ -540,7 +657,7 @@ export default function App() {
             <div className="flex items-center gap-1 px-2 pt-2">
               <input
                 className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
-                placeholder="Search files"
+                placeholder="Filter workspace file names"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               />
@@ -558,25 +675,28 @@ export default function App() {
                 <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" strokeLinejoin="round" aria-hidden><path d="M3 5h7l2 3h9v12H3z M12 11v6 M9 14h6"/></svg>
               </button>
             </div>
-            <button
-              className="mx-2 my-2 rounded bg-navy px-2 py-1.5 text-[12px] text-white dark:bg-teal dark:text-navy"
-              onClick={launch}
-            >
-              Create new
-            </button>
-            <button className={'mx-2 mb-2 flex items-center justify-center gap-2 rounded-md border border-dashed py-3 text-xs '+(overZip?'border-teal bg-teal/10':'border-slate-400/70 bg-slate-400/10 hover:border-teal')}
-              onClick={()=>setBulk([])} aria-label="Import ZIP or folder"
-              onDragOver={e=>{e.preventDefault();e.stopPropagation();setOverZip(true);}}
-              onDragLeave={()=>setOverZip(false)}
-              onDrop={e=>{e.stopPropagation();e.preventDefault();setOverZip(false);void droppedFiles(e.dataTransfer).then(files=>setBulk(files)).catch(()=>store.say('Could not read this folder. Try the folder picker.'));}}>
-              <span className="pointer-events-none text-lg" aria-hidden>＋</span>
-              <span className="pointer-events-none text-left">Import ZIP or folder<span className="block text-[11px] opacity-60">Drop files or browse</span></span>
-            </button>
+            <div className="mx-2 flex items-center gap-3 border-b border-current/10 py-2 text-xs">
+              <button className="mr-auto font-medium hover:underline" onClick={launch}>Create new</button>
+              <button title="Reveal active file" aria-label="Reveal active file" disabled={!item} className="opacity-60 hover:opacity-100" onClick={()=>{
+                setFilter('');
+                const parents=new Set<string>();
+                let id:string|null|undefined=item&&store.folderOf[item.id];
+                while(id&&!parents.has(id)){parents.add(id);id=store.folders.find(f=>f.id===id)?.parentId;}
+                useStore.setState({collapsed:store.collapsed.filter(k=>!parents.has(k))});
+                requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-file-id] [aria-current="true"]')?.focus());
+              }}>
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="10" cy="10" r="6"/><path d="M10 0v6m0 8v6M0 10h6m8 0h6"/></svg>
+              </button>
+              <button title="Collapse all folders" aria-label="Collapse all folders" className="opacity-60 hover:opacity-100"
+                onClick={()=>{setFilter('');useStore.setState({collapsed:store.folders.map(f=>f.id)});}}>
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><path d="M4 1l6 6 6-6M4 19l6-6 6 6"/></svg>
+              </button>
+            </div>
             <FileTree
               items={visibleItems}
               folders={store.folders}
               folderOf={store.folderOf}
-              collapsed={store.collapsed}
+              collapsed={filter.trim()?[]:store.collapsed}
               activeId={store.activeId}
               onOpen={store.setActive}
               onToggleFolder={store.toggleFolder}
@@ -584,6 +704,16 @@ export default function App() {
               destinationId={store.destinationId}
               onRenameFolder={store.renameFolder}
             />
+            {activePath&&<div title={activePath} aria-label="Active file path" className="truncate border-t border-current/10 px-3 pt-2 text-[11px] opacity-70">{activePath}</div>}
+            <button className={'mx-2 mt-2 flex items-center justify-center gap-2 rounded-md border border-dashed py-2 text-xs '+(overZip?'border-teal bg-teal/10':'border-slate-400/70 bg-slate-400/10 hover:border-teal')}
+              onClick={()=>setBulk([])} aria-label="Import ZIP or folder"
+              onDragOver={e=>{e.preventDefault();e.stopPropagation();setOverZip(true);}}
+              onDragLeave={()=>setOverZip(false)}
+              onDrop={e=>{e.stopPropagation();e.preventDefault();setOverZip(false);void droppedFiles(e.dataTransfer).then(files=>setBulk(files)).catch(()=>store.say('Could not read this folder. Try the folder picker.'));}}>
+              <span className="pointer-events-none text-lg" aria-hidden>＋</span>
+              <span className="pointer-events-none text-left">Import ZIP or folder<span className="block text-[11px] opacity-60">Drop files or browse</span></span>
+            </button>
+            <button className="my-2 text-[11px] opacity-70 hover:underline" onClick={()=>{setGuide(true);setBulk([]);}}>Benchling import help</button>
           </aside>
         )}
 
@@ -655,7 +785,7 @@ export default function App() {
                 hidden={hidden}
                 toggleHidden={store.toggleHidden}
                 onAttach={()=>setDialog('attach')}
-                onExportPrimers={() => download(oligosToCsv(store.oligos), 'primers.csv')}
+                repository={repository}
               />
             )}
           </div>
@@ -716,9 +846,9 @@ export default function App() {
         />
       )}
 
-      {dialog === 'attach' && doc && <AttachDialog doc={doc} documents={store.documents} notes={store.notes} saved={store.oligos}
+      {dialog === 'attach' && doc && <AttachDialog doc={doc} documents={store.documents} notes={store.notes} saved={saved} repositorySelector={repositorySelector}
         close={()=>setDialog(null)} attach={rows=>{
-          store.attachPrimers(rows);
+          store.attachPrimers(rows,repositoryId);
           store.say('Attached '+rows.length+' to '+doc.name+'.');
         }}/>}
       {dialog === 'primer' && doc && store.selection && (
@@ -729,9 +859,9 @@ export default function App() {
           onClose={() => setDialog(null)}
           onAdd={(name, sequence, keep, overhang, site) => {
             const createdAt=new Date().toISOString();
-            if (keep) store.attachPrimers([{id:newId('oligo'), name, sequence,overhang,site,createdAt}]);
+            if (keep) store.attachPrimers([{id:newId('oligo'), name, sequence,overhang,site,createdAt}],repositoryId);
             else store.addPrimer({name,sequence,overhang,site,createdAt});
-            store.say('Added '+(keep ? store.oligos.find(p=>p.sequence===sequence)?.name ?? name : name)+' to '+doc.name+'.');
+            store.say('Added '+(keep ? saved.find(p=>p.sequence===sequence)?.name ?? name : name)+' to '+doc.name+'.');
           }}
         />
       )}
@@ -747,8 +877,9 @@ export default function App() {
           selection={store.selection}
           onClose={() => setDialog(null)}
           onAdd={(primers) => {
-            for (const p of primers) store.addPrimer(p);
-            store.setPanel('primers');
+            const pairId=primers.length===2?newId('pair'):null;
+            for (const p of primers) store.addPrimer(pairId?{...p,pairId}:p);
+            if(store.panel!=='primers')store.setPanel('primers');
             store.say(`Added ${primers.length} primers.`);
           }}
         />
@@ -896,9 +1027,10 @@ export default function App() {
           selection={store.selection}
           onClose={() => setDialog(null)}
           onAdd={(primers, alsoToLibrary) => {
-            for (const p of primers) store.addPrimer(p);
-            if (alsoToLibrary) store.addOligos(primers.map((p) => ({ ...p, id: newId('oligo') })));
-            store.setPanel('primers');
+            const pairId=primers.length===2?newId('pair'):null;
+            if(alsoToLibrary)store.attachPrimers(primers.map(p=>({...p,id:newId('oligo'),pairId:pairId??undefined})),repositoryId);
+            else for (const p of primers) store.addPrimer(pairId?{...p,pairId}:p);
+            if(store.panel!=='primers')store.setPanel('primers');
             store.say(`Added ${primers.length} primers${alsoToLibrary ? ', and kept them in the repository' : ''}.`);
           }}
         />
@@ -907,8 +1039,8 @@ export default function App() {
         <ImportOligosDialog
           onClose={() => setDialog(null)}
           onImport={(primers) => {
-            store.addOligos(primers);
-            store.setPanel('primers');
+            store.addOligos(primers.map(p=>({...p,repositoryId})));
+            if(store.panel!=='primers')store.setPanel('primers');
             store.say(`Imported ${primers.length} primer${primers.length === 1 ? '' : 's'}.`);
           }}
         />
@@ -958,6 +1090,7 @@ export default function App() {
       )}
       </DialogNavigation.Provider>
     </div>
+    </RepositoryContext.Provider>
   );
 }
 
@@ -1104,8 +1237,10 @@ const BUILD_LABEL = import.meta.env['VITE_LIGATE_BUILD'] ? `Build ${import.meta.
 
 
 /** The narrow rail: projects, search, and making something new. */
-function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
+function Rail({ onRepository,repositoryOpen,onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
   onNew: (event:React.MouseEvent<HTMLButtonElement>) => void;
+  onRepository:()=>void;
+  repositoryOpen:boolean;
   onSearch: () => void;
   searchOpen: boolean;
   onProjects: () => void;
@@ -1134,6 +1269,12 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
       </button>
       <button className={button} title="Create new" aria-label="Create new" onClick={onNew}>
         +
+      </button>
+      <button className={button+(repositoryOpen?' bg-white/15':'')} aria-pressed={repositoryOpen} aria-label="Primer repository" title="Primer repository" onClick={onRepository}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden>
+          <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+          <path d="M5 9q2-1 4 0m6 0q2-1 4 0M5 13q2-1 4 0m6 0q2-1 4 0"/>
+        </svg>
       </button>
     </nav>
   );
@@ -1170,7 +1311,7 @@ function ExportPanel({doc,download}: {doc:DnaSequence; download:(text:string,nam
 
 function SidePanel({
   download, onAttach, hidden, toggleHidden,
-  doc, onCreateAnnotation, onCreatePrimer, onAlignReads, onCompareSequences, onDesignPrimers, onExportPrimers,
+  doc, onCreateAnnotation, onCreatePrimer, onAlignReads, onCompareSequences, onDesignPrimers, repository,
 }: {
   doc: DnaSequence;
   onCreateAnnotation: () => void;
@@ -1182,7 +1323,7 @@ function SidePanel({
   onAttach: ()=>void;
   hidden: Set<string>;
   toggleHidden: (id:string)=>void;
-  onExportPrimers: () => void;
+  repository:React.ReactNode;
 }) {
   const store = useStore();
   const cutSites = store.cutSites();
@@ -1193,25 +1334,14 @@ function SidePanel({
   return (
     <aside className="flex shrink-0">
       {open && (
-        <div className={(open==='alignments'?'w-[min(620px,52vw)] ':'w-[420px] ')+"flex max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-12 max-[1100px]:z-30 max-[1100px]:max-w-[calc(100%-48px)] bg-white dark:bg-navy-700 min-w-0 flex-col border-l border-current/10 text-[12px]"} aria-label={`${PANEL_LABELS[open]} panel`}>
-          <header className="flex items-center gap-2 border-b border-current/10 px-3 py-2">
-            <h2 className="text-[11px] font-medium uppercase tracking-[0.09em] opacity-70">{PANEL_LABELS[open]}</h2>
+        <div className={(open==='alignments'?'w-[min(620px,52vw)] ':open==='primers'?'relative w-[460px] ':'w-[420px] ')+"flex max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-12 max-[1100px]:z-30 max-[1100px]:max-w-[calc(100%-48px)] bg-white dark:bg-navy-700 min-w-0 flex-col border-l border-current/10 text-[12px]"} aria-label={`${PANEL_LABELS[open]} panel`}>
+          <header className={open==='primers'?'absolute right-2 top-2 z-10':'flex items-center gap-2 border-b border-current/10 px-3 py-2'}>
+            <h2 hidden={open==='primers'} className="text-[11px] font-medium uppercase tracking-[0.09em] opacity-70">{PANEL_LABELS[open]}</h2>
             <div className="ml-auto flex items-center gap-1.5">
               {open === 'features' && (
                 <button className={createButton} disabled={!hasSelection} title={needsSelection} onClick={onCreateAnnotation}>
                   + Create annotation
                 </button>
-              )}
-              {open === 'primers' && <button className={createButton} onClick={onAttach}>Attach from sheet</button>}
-              {open === 'primers' && (
-                <DropButton
-                  label="+ Create"
-                  items={[
-                    { label: 'Forward primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(1) },
-                    { label: 'Reverse primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(-1) },
-                    { label: 'Primer wizard…', run: onDesignPrimers },
-                  ]}
-                />
               )}
               {open === 'alignments' && (
                 <DropButton
@@ -1237,26 +1367,19 @@ function SidePanel({
               <FeaturesTable hidden={hidden} toggleHidden={toggleHidden} doc={doc} onSelect={store.select} onRemove={store.removeFeature} />
             )}
             {open === 'primers' && (
-              <>
-                <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} />
-                <PrimerLibrary
-                  doc={doc}
-                  oligos={store.oligos}
-                  onUse={store.usePrimerHere}
-                  onChange={store.updateOligo}
-                  onRemove={store.removeOligo}
-                  onAdd={(name, sequence) => store.addOligos([{ id: newId('oligo'), name, sequence }])}
-                  onImportText={(text) => {
-                    const table = parseOligoTable(text);
-                    store.addOligos(oligosToPrimers(table.rows));
-                    store.say(table.rows.length === 0
-                      ? (table.problems[0] ?? 'Nothing in that file could be read as primers.')
-                      : `Imported ${table.rows.length} primer${table.rows.length === 1 ? '' : 's'}.`);
-                  }}
-                  onExport={onExportPrimers}
-                  onSelect={store.select}
+              <PrimersTable key={doc.id} doc={doc} onSelect={store.select} actions={<>
+                <DropButton
+                  label="Create primers" up
+                  items={[
+                    { label: 'Forward primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(1) },
+                    { label: 'Reverse primer from selection', disabled: !hasSelection, title: needsSelection, run: () => onCreatePrimer(-1) },
+                    { label: 'Primer wizard…', run: onDesignPrimers },
+                  ]}
                 />
-              </>
+                <button className="rounded bg-current/10 py-2" title="Attach from sheet" onClick={onAttach}>Attach existing</button>
+              </>}>
+                {repository}
+              </PrimersTable>
             )}
             {open === 'enzymes' && (
               <EnzymesTable
@@ -1304,7 +1427,8 @@ function SidePanel({
 const createButton = 'rounded bg-navy px-2.5 py-1 text-[12px] text-white disabled:opacity-40 dark:bg-teal dark:text-navy';
 
 /** A Create button that opens a short list of what can be made. */
-function DropButton({ label, items }: {
+function DropButton({ label, items, up=false }: {
+  up?:boolean;
   label: string;
   items: Array<{ label: string; detail?:string; run: () => void; disabled?: boolean; title?: string }>;
 }) {
@@ -1318,11 +1442,11 @@ function DropButton({ label, items }: {
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button className={createButton} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {`${label} \u25BE`}
+      <button className={up?createButton+" w-full py-2":createButton} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {`${label} ${up?'▴':'▾'}`}
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-[min(276px,72vw)] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]">
+        <div role="menu" className={(up?"bottom-full left-0 mb-1":"top-full right-0 mt-1")+" absolute z-40 w-[min(276px,72vw)] rounded border border-current/15 bg-white py-1 shadow-lg dark:bg-[#141c30]"}>
           {items.map((item) => (
             <button
               key={item.label}

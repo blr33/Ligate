@@ -1,3 +1,4 @@
+import {RepositoryDestination} from './RepositoryContext';
 import { useMemo, useState } from 'react';
 import { COMMON_ENZYMES, enzymeByName } from '../core/enzymes';
 import { oligosToCsv, oligosToPrimers, parseOligoTable } from '../core/oligos';
@@ -190,6 +191,7 @@ export function PrimerWizard({ doc, selection, onClose, onAdd }: {
               <input type="checkbox" checked={toLibrary} onChange={(e) => setToLibrary(e.target.checked)} />
               <span>Also keep them in the primer repository</span>
             </label>
+            <RepositoryDestination enabled={toLibrary}/>
             {pair.warnings.length > 0 && (
               <ul className="list-disc pl-5 text-[11px] text-amber">
                 {pair.warnings.map((w) => <li key={w}>{w}</li>)}
@@ -281,6 +283,7 @@ export function ImportOligosDialog({ onClose, onImport }: {
         </>
       }
     >
+      <RepositoryDestination/>
       <p className="mb-3 opacity-65">
         Paste a table of primers, or drop a .csv or .tsv file below. Copying cells straight out of
         Excel or Google Sheets works, because a spreadsheet pastes as tab-separated text. A header

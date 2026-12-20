@@ -1,3 +1,4 @@
+import {PrimerLocation} from './RepositoryContext';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {DnaSequence} from '../core/types';
 import {formatBases} from './geometry';
@@ -70,6 +71,7 @@ export function PrimerCard({doc,open}:{doc:DnaSequence;open:(id:string)=>void}){
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dt]:font-semibold">
       <dt>Name</dt><dd><button tabIndex={target.pinned?0:-1} className="text-left break-words text-blue-700 hover:underline dark:text-sky-300"
         onClick={()=>{setTarget(null);open(primer.id);}}>{primer.name}</button></dd>
+      <dt>Repository</dt><dd><PrimerLocation primer={primer}/></dd>
       <dt>Type</dt><dd>DNA oligo · {primer.sequence.length} nt</dd>
       <dt>Position</dt><dd>{formatBases(Number(attrs.siteStart)+1)}–{formatBases(Number(attrs.siteEnd))} {attrs.strand==='1'?'→':'←'}</dd>
       {typeof primer.author==='string'&&primer.author&&<><dt>Author</dt><dd>{primer.author}</dd></>}

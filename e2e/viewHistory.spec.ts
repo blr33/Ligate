@@ -126,7 +126,11 @@ test('circle becomes an arc, tracks the selected feature, then shows selectable 
   await expect(map.locator('[data-arc-base]')).toHaveCount(0);
   await map.getByText('AmpR',{exact:true}).click();
   await scale.fill('4');
-  await map.locator('[data-arc-base="270"]').click();
+  await map.locator('[data-arc-base="270"]').click({position:{x:4,y:12}});
+  await expect(map.locator('[data-map-caret="269"]')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(map.locator('[data-map-caret="270"]')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
   await expect(page.locator('footer')).toContainText('270');
   await page.getByLabel('Fit map').click();
   await expect(page.locator('[data-arc-map]')).toHaveCount(0);
