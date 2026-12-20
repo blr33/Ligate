@@ -28,7 +28,7 @@ const FRAMES = [0, 1, 2] as const;
 export default function SequenceView({ doc, cutSites, selection, onSelect, showTranslation, showFrames = false }: Props) {
   const [anchor, setAnchor] = useState<number | null>(null);
   const dragging = useRef(false);
-  const { ref, perLine } = useBasesPerLine();
+  const { ref, perLine, charWidth } = useBasesPerLine();
 
   const lines = useMemo(() => {
     const out: number[] = [];
@@ -46,8 +46,8 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
     return map;
   }, [cutSites]);
 
-  // Saved primers are drawn where they bind, like any other annotation.
-  const primerBands = usePrimerBands(doc);
+  // Saved primers are drawn above the bases they anneal to.
+  const primerDraws = usePrimerDraws(doc);
 
   const inSelection = (i: number) =>
     selection !== null && i >= Math.min(selection.start, selection.end) && i < Math.max(selection.start, selection.end);
@@ -80,6 +80,7 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
         const translations = showTranslation && !showFrames ? translationRows(doc, start, width) : [];
         return (
           <div key={start} className="mb-4">
+            <PrimerArrows draws={primerDraws} start={start} width={width} charWidth={charWidth} onSelect={onSelect} />
             <div className="flex">
               <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
                 {formatBases(start + 1)}
@@ -133,7 +134,7 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
                 <span className="whitespace-pre">{row.text}</span>
               </div>
             ))}
-            <AnnotationLanes doc={doc} primerBands={primerBands} start={start} width={width} onSelect={onSelect} />
+            <AnnotationLanes doc={doc} start={start} width={width} onSelect={onSelect} />
           </div>
         );
       })}
@@ -149,6 +150,7 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
 function useBasesPerLine() {
   const ref = useRef<HTMLDivElement>(null);
   const [perLine, setPerLine] = useState(60);
+  const [charWidth, setCharWidth] = useState(7.2);
 
   useLayoutEffect(() => {
     const node = ref.current;
@@ -162,14 +164,15 @@ function useBasesPerLine() {
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:12px';
       probe.textContent = 'M'.repeat(100);
       node.appendChild(probe);
-      const charWidth = probe.getBoundingClientRect().width / 100;
+      const measured = probe.getBoundingClientRect().width / 100;
       node.removeChild(probe);
-      if (!charWidth) return;
+      if (!measured) return;
+      setCharWidth(measured);
 
       const style = getComputedStyle(node);
       const inner = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       // Two characters of slack keeps the last base clear of the scroll bar.
-      const fits = Math.floor(inner / charWidth) - GUTTER - 2;
+      const fits = Math.floor(inner / measured) - GUTTER - 2;
       setPerLine(Math.max(MIN_PER_LINE, Math.floor(fits / 10) * 10));
     };
 
@@ -179,7 +182,7 @@ function useBasesPerLine() {
     return () => observer.disconnect();
   }, []);
 
-  return { ref, perLine };
+  return { ref, perLine, charWidth };
 }
 
 interface Band {
@@ -191,42 +194,181 @@ interface Band {
   strand: Strand;
   kind: 'feature' | 'primer';
   title: string;
-  /** For a primer, bases of its 5' tail that do not match the template. */
-  mismatches?: number;
 }
 
-function usePrimerBands(doc: DnaSequence): Band[] {
-  const [bands, setBands] = useState<Band[]>([]);
+/** A primer drawn where it binds: the arrow, its tail, and its mismatches. */
+export interface PrimerDraw {
+  id: string;
+  name: string;
+  /** The part that matches the template, in template coordinates. */
+  start: number;
+  end: number;
+  strand: Strand;
+  /** The part of the 5' tail that lies over the template. */
+  tailStart: number;
+  tailEnd: number;
+  /** Tail bases hanging off the end of a linear template. */
+  overhang: number;
+  /** Template positions the primer covers but does not match. */
+  mismatches: number[];
+  title: string;
+}
+
+function usePrimerDraws(doc: DnaSequence): PrimerDraw[] {
+  const [draws, setDraws] = useState<PrimerDraw[]>([]);
   useEffect(() => {
-    const bindings = findBindings(doc, doc.primers);
-    setBands(
-      bindings.map((b, i) => {
+    setDraws(
+      findBindings(doc, doc.primers).map((b, i) => {
         const primer = doc.primers.find((p) => p.id === b.primerId);
         return {
           id: `${b.primerId}-${i}`,
           name: primer?.name ?? 'primer',
-          color: '#4FA3F7',
           start: b.start,
           end: b.end > b.start ? b.end : doc.seq.length,
           strand: b.strand,
-          kind: 'primer' as const,
-          mismatches: b.mismatches,
+          tailStart: b.tailStart,
+          tailEnd: b.tailEnd > b.tailStart ? b.tailEnd : b.tailStart,
+          overhang: b.overhang,
+          mismatches: b.mismatchPositions,
           title: `${primer?.name ?? 'Primer'}: ${describeBinding(b)}`,
         };
       }),
     );
   }, [doc]);
-  return bands;
+  return draws;
+}
+
+const PRIMER_COLOR = '#2F6FD0';
+const MISMATCH_COLOR = '#FF6B57';
+/** Height of one row of primer arrows, in pixels. */
+const PRIMER_ROW = 17;
+
+/**
+ * Primers drawn the way they are read at the bench: a line along the bases the
+ * primer anneals to, an arrowhead on its 3' end pointing the way the polymerase
+ * will go, and a bump over any base the primer does not match. A 5' tail that
+ * hangs off the end of the template is a dashed stub.
+ */
+function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
+  draws: PrimerDraw[];
+  start: number;
+  width: number;
+  charWidth: number;
+  onSelect: (selection: Selection | null) => void;
+}) {
+  const end = start + width;
+  const visible = draws.filter((d) => Math.min(d.start, d.tailStart) < end && Math.max(d.end, d.tailEnd) > start);
+
+  // Arrows that would sit on top of one another go on separate rows. The name
+  // is counted as part of the arrow, so labels do not collide either.
+  const rows = useMemo(() => {
+    const out: PrimerDraw[][] = [];
+    const left = (d: PrimerDraw) => Math.max(start, Math.min(d.start, d.tailStart));
+    const right = (d: PrimerDraw) => Math.min(end, Math.max(d.end, d.tailEnd)) + d.name.length + 2;
+    for (const draw of [...visible].sort((a, b) => left(a) - left(b))) {
+      const row = out.find((r) => r.every((other) => right(other) <= left(draw) || right(draw) <= left(other)));
+      if (row) row.push(draw);
+      else out.push([draw]);
+    }
+    return out;
+  }, [visible.map((d) => d.id).join(','), start, end]);
+
+  if (rows.length === 0) return null;
+
+  const x = (position: number) => (position - start) * charWidth;
+
+  return (
+    <svg
+      className="mb-0.5 block"
+      width={width * charWidth}
+      height={rows.length * PRIMER_ROW}
+      style={{ marginLeft: `${GUTTER}ch` }}
+      role="img"
+      aria-label="Primers"
+    >
+      {rows.map((row, r) => {
+        const baseline = r * PRIMER_ROW + PRIMER_ROW - 4;
+        return row.map((draw) => {
+          const from = Math.max(start, Math.min(draw.start, draw.tailStart));
+          const to = Math.min(end, Math.max(draw.end, draw.tailEnd));
+          const head = draw.strand === 1 ? draw.end : draw.start;
+          const showHead = head > start && head <= end;
+          const headX = draw.strand === 1 ? x(draw.end) : x(draw.start);
+          const bumps = draw.mismatches.filter((m) => m >= start && m < end);
+          const label = `${draw.name}${draw.strand === 1 ? ' \u2192' : ' \u2190'}`;
+          // Keep the name inside the line: at 9 pixels a character is about
+          // 5.4 wide, and a label running off the edge would be cut in half.
+          const labelWidth = label.length * 5.4;
+          const lineWidth = width * charWidth;
+          const wanted = draw.strand === 1 ? x(from) + 2 : x(to) - 2 - labelWidth;
+          const labelX = Math.max(0, Math.min(wanted, lineWidth - labelWidth));
+          return (
+            <g key={draw.id} className="cursor-pointer" onClick={() => onSelect({ start: draw.start, end: draw.end, strand: draw.strand })}>
+              <title>{draw.title}</title>
+              <line
+                x1={x(from)}
+                x2={x(to)}
+                y1={baseline}
+                y2={baseline}
+                stroke={PRIMER_COLOR}
+                strokeWidth={1.6}
+                strokeLinecap="round"
+              />
+              {/* The 5' end gets a short upright, so the direction is readable
+                  even where the arrowhead falls on another line. */}
+              {draw.strand === 1 && from === Math.min(draw.start, draw.tailStart) && (
+                <line x1={x(from)} x2={x(from)} y1={baseline - 4} y2={baseline} stroke={PRIMER_COLOR} strokeWidth={1.6} />
+              )}
+              {draw.strand === -1 && to === Math.max(draw.end, draw.tailEnd) && (
+                <line x1={x(to)} x2={x(to)} y1={baseline - 4} y2={baseline} stroke={PRIMER_COLOR} strokeWidth={1.6} />
+              )}
+              {showHead && (
+                <polygon
+                  points={draw.strand === 1
+                    ? `${headX},${baseline} ${headX - 6},${baseline - 3.5} ${headX - 6},${baseline + 3.5}`
+                    : `${headX},${baseline} ${headX + 6},${baseline - 3.5} ${headX + 6},${baseline + 3.5}`}
+                  fill={PRIMER_COLOR}
+                />
+              )}
+              {draw.overhang > 0 && (
+                <line
+                  x1={draw.strand === 1 ? x(from) : x(to)}
+                  x2={draw.strand === 1 ? x(from) - draw.overhang * charWidth : x(to) + draw.overhang * charWidth}
+                  y1={baseline}
+                  y2={baseline}
+                  stroke={PRIMER_COLOR}
+                  strokeWidth={1.6}
+                  strokeDasharray="2 2"
+                />
+              )}
+              {bumps.map((position) => (
+                <path
+                  key={position}
+                  d={`M ${x(position) + 0.5} ${baseline} Q ${x(position + 0.5)} ${baseline - 7} ${x(position + 1) - 0.5} ${baseline}`}
+                  fill="none"
+                  stroke={MISMATCH_COLOR}
+                  strokeWidth={1.6}
+                />
+              ))}
+              <text x={labelX} y={baseline - 5} fontSize="9" fill={PRIMER_COLOR}>
+                {label}
+              </text>
+            </g>
+          );
+        });
+      })}
+    </svg>
+  );
 }
 
 /**
- * The annotations under one line of bases: a coloured bar for each feature and
- * each primer binding site, carrying its name, pointed at the end it runs towards.
- * Bars that would overlap are stacked on separate rows.
+ * The annotations under one line of bases: a coloured bar for each feature,
+ * carrying its name, pointed at the end it runs towards. Bars that would
+ * overlap are stacked on separate rows. Primers are drawn above the bases
+ * instead, as arrows.
  */
-function AnnotationLanes({ doc, primerBands, start, width, onSelect }: {
+function AnnotationLanes({ doc, start, width, onSelect }: {
   doc: DnaSequence;
-  primerBands: Band[];
   start: number;
   width: number;
   onSelect: (selection: Selection | null) => void;
@@ -244,10 +386,10 @@ function AnnotationLanes({ doc, primerBands, start, width, onSelect }: {
       kind: 'feature',
       title: `${f.name} · ${f.type} · ${formatBases(f.start + 1)}–${formatBases(f.end)}`,
     }));
-    return [...fromFeatures, ...primerBands]
+    return fromFeatures
       .filter((b) => b.start < end && b.end > start)
       .sort((a, b) => a.start - b.start || b.end - a.end);
-  }, [doc.features, primerBands, start, end]);
+  }, [doc.features, start, end]);
 
   // Pack the bars into as few rows as possible, leaving a gap between neighbours.
   const rows = useMemo(() => {
@@ -296,10 +438,7 @@ function AnnotationLanes({ doc, primerBands, start, width, onSelect }: {
                 title={band.title}
                 onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
               >
-                <span className="whitespace-nowrap">
-                  {band.name}
-                  {band.mismatches ? ` (${band.mismatches}✕)` : ''}
-                </span>
+                <span className="whitespace-nowrap">{band.name}</span>
               </button>
             );
           })}
