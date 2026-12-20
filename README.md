@@ -85,7 +85,9 @@ MIT. See [LICENSE](LICENSE).
 
 ### Project storage
 
-Choose **Set project folder** at the top right and pick a dedicated empty directory. Ligate creates real subfolders, one editable `.ligate` file per sequence or protein, one `.ligatenote` per notebook entry, and a `Ligate.project.json` index containing the project structure, primer repository and alignments. Select the same folder to reopen it later. Browser folder access requires desktop Chrome or Edge and user permission. The desktop app uses a native picker.
+Choose **File Explorer → Set path** and select a dedicated empty directory. Browsers display the directory name. The desktop picker can show its full path. **Create new → Project** creates a named top-level folder with a briefcase icon. Right-click a project to add subfolders or choose where new files go. Right-click a file to rename, duplicate, move, copy, download or open version history. See the [portable file format](FILE_FORMAT.md) for examples and compatibility rules.
+
+Ligate creates real subfolders, one editable `.ligate` file per sequence or protein, one `.ligatenote` per notebook entry, and a `Ligate.project.json` index containing the project structure, primer repository and alignments. Select the same folder to reopen it later. Browser folder access requires desktop Chrome or Edge and user permission. The desktop app uses a native picker.
 
 Changes autosave after a half second of inactivity. Wait for **Saved** before quitting. **Saved locally** means a recovery copy exists only in this browser profile, subject to its storage limits. It is restored when you open the same app again. Local recovery can contain sensitive data. Choose a project folder for durable storage.
 
@@ -133,7 +135,7 @@ Use **Copy to…** to name a copy and choose its destination. Use the zoom butto
 
 ### Importing a Benchling export
 
-Choose **Set project folder** before a large import. Drop a project ZIP on **Import ZIP or folder** in Projects, or click to browse. A folder picker also accepts an extracted directory. Inspect the paths and warnings, choose a parent and name the new folder. The import creates the folder tree in one undoable action. Supported sequences become editable records. Other files, including PDF and HTML exports, are preserved as downloadable attachments inside notebook entries. Empty folders are omitted. The importer reads up to 1,000 ZIP entries and 200 MB per batch. It does not sign in or synchronize.
+Choose **File Explorer → Set path** before a large import. Drop a project ZIP on **Import ZIP or folder** in File Explorer, or click to browse. A folder picker also accepts an extracted directory. Inspect the paths and warnings, choose a parent and name the new folder. The import creates the folder tree in one undoable action. Supported sequences become editable records. Other files, including PDF and HTML exports, are preserved as downloadable attachments inside notebook entries. Empty folders are omitted. The importer reads up to 1,000 ZIP entries and 200 MB per batch. It does not sign in or synchronize.
 
 ### Saved versions and Undo
 
@@ -144,7 +146,7 @@ Undo and Redo in the top bar cover edits, selections, display options, zoom, rot
 ### Navigation and files
 
 - Use the sidebar **+** or **Create new** and type to search commands. **Create → New AA sequence** opens a forward or reverse translation.
-- Sequence rulers mark every twentieth base. Drag an amber selection by either triangular endpoint. Click a translation line to select its full range, or click a residue to select its codon.
-- Each map has its own zoom slider, buttons and pinch support. Click the percentage to reset. Scroll to rotate a plasmid and Shift-scroll to pan a zoomed view.
+- Sequence rulers mark every twentieth base. Drag an amber selection by either triangular endpoint. Click a translation line to select its full range, or click a residue to select its codon. Right-click a line, residue, position, label or Translations panel row and choose **Delete translation** to remove the translation while keeping the coding feature, DNA and linked protein files. Undo restores it.
+- Each map has its own zoom slider, buttons and pinch support. Click the percentage to reset. Scroll to rotate a plasmid. At 200% the circle becomes an arc centered on the selected range. Zoom further to see individual bases. Scroll through the arc to move across the origin. Shift-scroll to pan a zoomed view.
 - Hover over a primer to see details. Click to pin its card, then click its name to open the panel. **Attach from sheet** shows the source, destination, and a searchable grid. Extra spreadsheet columns are for review only.
 - Under **Alignments → Create alignment**, drop files or browse. Compare sequences can combine imported files and project records.

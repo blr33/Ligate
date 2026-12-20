@@ -85,7 +85,8 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
   const [translations,setTranslations] = useState(false);
   const visibilityKey = (id:string) => (translations?'translation/':'')+doc.id+'/'+id;
   const [filter,setFilter] = useState('');
-  const types = [...new Set(doc.features.map(f=>f.type))].sort();
+  const available = translations ? doc.features.filter(f=>!f.translationDeleted && CODING_TYPES.has(f.type)) : doc.features;
+  const types = [...new Set(available.map(f=>f.type))].sort();
   const active = types.includes(filter) ? filter : '';
   if (doc.features.length === 0) return <Empty>No annotations yet. Select bases on the sequence, then Create annotation.</Empty>;
   return (
@@ -98,7 +99,7 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
       <select className="max-w-36 rounded border border-current/20 px-2 py-1" aria-label="Annotation type filter"
         value={active} onChange={e=>setFilter(e.target.value)}>
         <option value="">All annotations</option>
-        {types.filter(t=>!translations || CODING_TYPES.has(t)).map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
+        {types.map(t=><option key={t} value={t}>{t==='rep_origin'?'Origin (rep_origin)':t}</option>)}
       </select>
       </div>
       <table className="w-full text-[12px]">
@@ -112,10 +113,11 @@ export function FeaturesTable({ doc, onSelect, onRemove, hidden, toggleHidden }:
           </tr>
         </thead>
         <tbody>
-          {doc.features.filter(f=>(!active || f.type===active) && (!translations || CODING_TYPES.has(f.type))
+          {available.filter(f=>(!active || f.type===active)
             && f.name.toLowerCase().includes(query.trim().toLowerCase())).map((f) => (
             <tr
               key={f.id}
+              data-translation-row={translations ? f.id : undefined}
               className="cursor-pointer hover:bg-current/5"
               onClick={e => onSelect({ start: f.start, end: f.end, strand: f.strand }, e.shiftKey)}
             >

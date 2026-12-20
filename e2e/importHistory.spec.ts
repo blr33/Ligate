@@ -122,6 +122,13 @@ test('folder versions persist in the project and open independently',async({page
   await page.getByRole('button',{name:'History',exact:true}).click();
   const versions=page.getByRole('button',{name:'Open copy',exact:true});
   await expect(versions).toHaveCount(2);
+  const tokens=await page.evaluate(async()=>{
+    const dir=await navigator.storage.getDirectory();
+    const file=await (await dir.getFileHandle('Ligate.project.json')).getFile();
+    return JSON.parse(await file.text()).versions.map((v:{token:string})=>v.token);
+  });
+  expect(tokens).toHaveLength(2);
+  expect(new Set(tokens).size).toBe(1);
   await versions.last().click();
   await expect(page.locator('[data-record-tab]').filter({hasText:'pDemo restored'})).toHaveCount(1);
 });

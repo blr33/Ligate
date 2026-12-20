@@ -31,6 +31,7 @@ export type Theme = 'light' | 'dark';
 
 /** A folder in the file manager. Folders can hold folders. */
 export interface Folder {
+  project?:boolean;
   id: string;
   name: string;
   parentId: string | null;
@@ -119,6 +120,7 @@ interface AppState {
   select: (selection: Selection | null, extend?: boolean) => Selection | null;
   update: (id: string, change: (doc: DnaSequence) => DnaSequence) => void;
   addFeature: (feature: Omit<Feature, 'id'>) => void;
+  deleteTranslation: (featureId:string) => void;
   removeFeature: (featureId: string) => void;
   attachPrimers: (rows: Primer[]) => void;
   addPrimer: (primer: Omit<Primer, 'id'>) => void;
@@ -141,7 +143,10 @@ interface AppState {
   updateOligo: (id: string, changes: { name?: string; sequence?: string; notes?: string }) => void;
   /** Put a repository primer on the sequence now open, as the same object. */
   usePrimerHere: (oligoId: string) => void;
-  createFolder: (name: string, parentId?: string | null) => Folder;
+  destinationId:string|null;
+  selectFolder:(id:string|null)=>void;
+  renameItem:(id:string,name:string)=>void;
+  createFolder: (name: string, parentId?: string | null,project?:boolean) => Folder;
   renameFolder: (id: string, name: string) => void;
   removeFolder: (id: string) => void;
   moveItem: (itemId: string, folderId: string | null) => void;
@@ -170,8 +175,8 @@ function formatCount(bases: number): string {
 }
 
 /** A new item lands beside the one it was made from, which is usually where it belongs. */
-function inheritFolder(state: { activeId: string | null; folderOf: Record<string, string> }, id: string): Record<string, string> {
-  const where = state.activeId === null ? undefined : state.folderOf[state.activeId];
+function inheritFolder(state: Pick<AppState,"activeId"|"folderOf"|"destinationId">, id: string): Record<string, string> {
+  const where = state.destinationId ?? (state.activeId === null ? undefined : state.folderOf[state.activeId]);
   return where === undefined ? state.folderOf : { ...state.folderOf, [id]: where };
 }
 
@@ -193,7 +198,7 @@ export function trackedOf(state: AppState): Tracked {
 
 const HISTORY = [...TRACKED, 'tracks','hidden','linearSplit','zoom','rotation','sequenceZoom','linearZoom','showEnzymes','onlyUniqueCutters',
   'showFrames','enzymeSet','theme','view','panel','activeId','closedTabs','collapsed','activeAlignmentId',
-  'sidebarOpen','searchOpen','selection','cursor'] as const;
+  'sidebarOpen','searchOpen','selection','cursor','destinationId'] as const;
 type Snapshot=Pick<AppState,(typeof HISTORY)[number]>;
 function snapshot(state:AppState):Snapshot {
   return Object.fromEntries(HISTORY.map(key=>[key,state[key]])) as Snapshot;
@@ -279,6 +284,15 @@ export const useStore = create<AppState>((rawSet, get) => {
   adjustMap:(key,value,continuous)=>{
     if(!Number.isFinite(value)||value===get()[key])return;
     if(continuous)run='gesture:'+key;
+    const state=get();
+    if(key==='zoom' && value>=2 && state.zoom<2 && state.selection){
+      const doc=state.active();
+      if(doc?.topology==='circular' && doc.seq.length){
+        const mid=(state.selection.start+state.selection.end)/2;
+        set({zoom:value,rotation:-2*Math.PI*mid/doc.seq.length});
+        return;
+      }
+    }
     set({[key]:value});
   },
   beginGesture:()=>{gesture++;},
@@ -293,7 +307,7 @@ export const useStore = create<AppState>((rawSet, get) => {
   loadProject: data=>{
     past=[];future=[];run=null;regionAnchor=null;
     const first=data.documents[0]??data.proteins[0]??data.notes[0];
-    rawSet({...data,hidden:new Set(),zoom:1,rotation:0,activeId:first?.id??null,closedTabs:[],collapsed:[],selection:null,cursor:null,
+    rawSet({...data,destinationId:null,hidden:new Set(),zoom:1,rotation:0,activeId:first?.id??null,closedTabs:[],collapsed:[],selection:null,cursor:null,
       panel:null,activeAlignmentId:null,view:first?.kind==='notebook'?'entry':first?.kind==='protein'?'protein':'sequence'});
   },
   documents: [],
@@ -406,6 +420,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     set((s) => ({
       documents: [...s.documents, ...dna],
       proteins: [...s.proteins, ...proteins],
+      ...(s.destinationId?{destinationId:null,folderOf:{...s.folderOf,...Object.fromEntries([...dna,...proteins].map(item=>[item.id,s.destinationId!]))}}:{}),
       activeId: last.id,
       view: last.kind === 'protein' ? 'protein' : 'sequence',
       selection: null, cursor: null,
@@ -429,7 +444,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     };
     set((s) => ({
       documents: [...s.documents, doc], activeId: doc.id, selection: null, cursor: null, view: 'sequence',
-      folderOf: inheritFolder(s, doc.id),
+      destinationId:null,folderOf: inheritFolder(s, doc.id),
     }));
     return doc;
   },
@@ -444,7 +459,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     };
     set((s) => ({
       proteins: [...s.proteins, made], activeId: made.id, selection: null, cursor: null, view: 'protein',
-      folderOf: inheritFolder(s, made.id),
+      destinationId:null,folderOf: inheritFolder(s, made.id),
     }));
     return made;
   },
@@ -465,7 +480,7 @@ export const useStore = create<AppState>((rawSet, get) => {
     };
     set((s) => ({
       notes: [...s.notes, entry], activeId: entry.id, selection: null, cursor: null, view: 'entry',
-      folderOf: inheritFolder(s, entry.id),
+      destinationId:null,folderOf: inheritFolder(s, entry.id),
     }));
     return entry;
   },
@@ -511,7 +526,7 @@ export const useStore = create<AppState>((rawSet, get) => {
           ? 'notebook'
           : 'dna';
       const views: readonly ViewTab[] = VIEWS_BY_KIND[kind];
-      return { closedTabs:s.closedTabs.includes(id)?s.closedTabs.filter(tab=>tab!==id):s.closedTabs,activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
+      return { destinationId:null,closedTabs:s.closedTabs.includes(id)?s.closedTabs.filter(tab=>tab!==id):s.closedTabs,activeId: id, selection: null, cursor: null, view: views.includes(s.view) ? s.view : (views[0] as ViewTab) };
     }),
   setView: (view) => set({ view }),
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
@@ -543,6 +558,15 @@ export const useStore = create<AppState>((rawSet, get) => {
     const doc = get().active();
     if (!doc) return;
     get().update(doc.id, (d) => ({ ...d, features: [...d.features, { ...feature, id: newId('feat') }] }));
+  },
+
+  deleteTranslation: featureId => {
+    const doc = get().active();
+    if (!doc || !doc.features.some(f => f.id === featureId && !f.translationDeleted)) return;
+    // Use a distinct undo step, even immediately after creating a feature.
+    set(state => ({documents:state.documents.map(d=>d.id!==doc.id?d:{
+      ...d, features:d.features.map(f=>f.id===featureId?{...f,translationDeleted:true}:f),
+    })}));
   },
 
   removeFeature: (featureId) => {
@@ -650,9 +674,17 @@ export const useStore = create<AppState>((rawSet, get) => {
     get().say(`${oligo.name} is on ${doc.name}.`);
   },
 
-  createFolder: (name, parentId = null) => {
-    const folder: Folder = { id: newId('folder'), name, parentId };
-    set((s) => ({ folders: [...s.folders, folder] }));
+  destinationId:null,
+  selectFolder:id=>set(s=>({destinationId:id,collapsed:s.collapsed.filter(key=>key!==id)})),
+  renameItem:(id,name)=>set(s=>{
+    if(s.notes.some(n=>n.id===id))return {notes:s.notes.map(n=>n.id===id?{...n,name,updatedAt:new Date().toISOString()}:n)};
+    if(s.proteins.some(p=>p.id===id))return {proteins:s.proteins.map(p=>p.id===id?{...p,name}:p)};
+    return {documents:s.documents.map(d=>d.id===id?{...d,name}:d)};
+  }),
+  createFolder: (name, parentId = null,project=false) => {
+    const folder: Folder = { id: newId('folder'), name, parentId,...(project?{project:true}:{}) };
+    set((s) => ({ folders: [...s.folders, folder],destinationId:folder.id,sidebarOpen:true,
+      collapsed:s.collapsed.filter(key=>key!==parentId) }));
     return folder;
   },
 
@@ -672,6 +704,7 @@ export const useStore = create<AppState>((rawSet, get) => {
         }
       }
       return {
+        destinationId:s.destinationId===id?parentId:s.destinationId,
         folders: s.folders.filter((f) => f.id !== id).map((f) => (f.parentId === id ? { ...f, parentId } : f)),
         folderOf,
       };
@@ -682,7 +715,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       const folderOf = { ...s.folderOf };
       if (folderId === null) delete folderOf[itemId];
       else folderOf[itemId] = folderId;
-      return { folderOf };
+      return { folderOf,destinationId:null,collapsed:s.collapsed.filter(k=>k!==folderId) };
     }),
 
   toggleFolder: (id) =>
@@ -787,7 +820,7 @@ export const useStore = create<AppState>((rawSet, get) => {
       ...(copy.kind==='notebook' ? {notes:[...s.notes,copy],view:'entry' as const}
         : copy.kind==='protein' ? {proteins:[...s.proteins,copy],view:'protein' as const}
         : {documents:[...s.documents,copy],view:'sequence' as const}),
-      activeId:copy.id, selection:null, cursor:null,
+      destinationId:null,collapsed:s.collapsed.filter(k=>k!==destination),activeId:copy.id, selection:null, cursor:null,
       folderOf: destination ? {...s.folderOf,[copy.id]:destination} : s.folderOf,
     }));
     get().say('Created '+title+'.');

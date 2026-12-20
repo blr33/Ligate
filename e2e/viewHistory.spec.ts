@@ -78,3 +78,68 @@ test('radial selection follows rotation and pinch zoom is independent by pane',a
   await page.getByLabel('Zoom in linear map').click();
   await expect(page.getByLabel('Linear map scale')).toHaveValue('1.25');
 });
+
+test('delete a translation across lines without removing its coding annotation',async({page})=>{
+  const line=page.getByRole('button',{name:'Translation annotation AmpR',exact:true});
+  const residue=page.getByRole('button',{name:/^AmpR, S2,/});
+  const feature=page.locator('[data-line]').getByRole('button',{name:'AmpR',exact:true});
+  const count=await line.count();
+  expect(count).toBeGreaterThan(1);
+  for(const target of [line.last(),residue.first()]){
+    await target.click({button:'right'});
+    await page.getByRole('menuitem',{name:'Delete translation',exact:true}).click();
+    await expect(line).toHaveCount(0);
+    await expect(residue).toHaveCount(0);
+    await expect(feature.first()).toBeVisible();
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await expect(line).toHaveCount(count);
+  }
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(page.getByText('Saved locally',{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(feature.first()).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await page.getByRole('button',{name:'Annotations',exact:true}).click();
+  await page.getByRole('button',{name:'Translations',exact:true}).click();
+  await expect(page.getByRole('cell',{name:'AmpR',exact:true})).toHaveCount(0);
+});
+
+test('delete translation from the panel and restore with undo',async({page})=>{
+  await page.getByRole('button',{name:'Annotations',exact:true}).click();
+  await page.getByRole('button',{name:'Translations',exact:true}).click();
+  const cell=page.getByRole('cell',{name:'AmpR',exact:true});
+  await cell.click({button:'right'});
+  await page.getByRole('menuitem',{name:'Delete translation',exact:true}).click();
+  await expect(cell).toHaveCount(0);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(cell).toBeVisible();
+});
+
+test('circle becomes an arc, tracks the selected feature, then shows selectable bases',async({page})=>{
+  await page.getByRole('button',{name:'Plasmid',exact:true}).click();
+  const map=page.getByRole('img',{name:/Circular map/});
+  await map.getByText('AmpR',{exact:true}).click();
+  const scale=page.getByLabel('Plasmid scale');
+  await scale.fill('2');
+  await expect(page.locator('[data-arc-map]')).toBeVisible();
+  await expect(map.locator('[data-radial-selection]')).toBeVisible();
+  await expect(map.locator('[data-arc-base]')).toHaveCount(0);
+  await map.getByText('AmpR',{exact:true}).click();
+  await scale.fill('4');
+  await map.locator('[data-arc-base="270"]').click();
+  await expect(page.locator('footer')).toContainText('270');
+  await page.getByLabel('Fit map').click();
+  await expect(page.locator('[data-arc-map]')).toHaveCount(0);
+  await map.locator('circle').first().evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  await scale.fill('4');
+  await expect(map.locator('[data-arc-base="1078"]')).toBeVisible();
+  await expect(map.locator('[data-arc-base="1"]')).toBeVisible();
+  const first=()=>map.locator('[data-arc-base]').first().getAttribute('data-arc-base');
+  const before=await first();
+  await map.hover();
+  await page.mouse.wheel(0,190);
+  await expect.poll(first).not.toBe(before);
+  await expect(map.locator('[data-arc-base="10"]')).toBeVisible();
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect.poll(first).toBe(before);
+});

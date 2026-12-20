@@ -1,0 +1,52 @@
+import {test,expect} from '@playwright/test';
+
+test('project creation, nested folders and file menu actions persist on disk',async({page})=>{
+  await page.goto('/');
+  await page.evaluate(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:()=>navigator.storage.getDirectory()});});
+  const rail=page.getByRole('navigation',{name:'Main'});
+  const tree=page.getByRole('complementary').filter({hasText:'File Explorer'});
+  await rail.getByRole('button',{name:'File Explorer'}).click();
+  await expect(tree).toHaveCount(0);
+  await rail.getByRole('button',{name:'File Explorer'}).click();
+  await tree.getByText('Set path…').click();
+  const saved=()=>expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  await saved();
+  await tree.getByText('Create new').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Project',exact:true}).first().click();
+  await page.getByLabel('Project name').fill('Trial');
+  await page.getByRole('button',{name:'Create project'}).click();
+  const project=tree.locator('[data-folder-kind=project]').filter({hasText:'Trial'});
+  await expect(project).toBeVisible();
+  await page.keyboard.press('Control+Shift+n');
+  await page.getByLabel('Entry title').fill('Day one');
+  await saved();
+  await project.click({button:'right'});
+  await page.getByRole('menuitem',{name:'New folder…'}).click();
+  await page.getByLabel('Folder name',{exact:true}).fill('Notes');
+  await page.getByRole('button',{name:'Create folder'}).click();
+  const act=async(file:string,action:string)=>{
+    await tree.getByText(file,{exact:true}).click({button:'right'});
+    await page.getByRole('menuitem',{name:action,exact:true}).click();
+  };
+  await act('Day one','Move to…');
+  await page.getByLabel('Destination').selectOption({label:'Trial / Notes'});
+  await page.getByRole('button',{name:'Move',exact:true}).click();
+  await saved();
+  await act('Day one','Rename…');
+  await page.getByLabel('File name',{exact:true}).fill('Report');
+  await page.getByRole('button',{name:'Rename',exact:true}).click();
+  await saved();
+  await act('Report','Copy to…');
+  await page.getByLabel('Destination').selectOption({label:'Trial'});
+  await page.getByRole('button',{name:'Create copy'}).click();
+  await saved();
+  const result=await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle('Trial');
+    const sub=await dir.getDirectoryHandle('Notes');
+    const read=async(folder:FileSystemDirectoryHandle,name:string)=>JSON.parse(await (await (await folder.getFileHandle(name)).getFile()).text());
+    const a=await read(sub,'Report.ligatenote'), b=await read(dir,'Report copy.ligatenote');
+    return {different:a.id!==b.id,format:a.format,version:a.version,old:await dir.getFileHandle('Day one.ligatenote').then(()=>true,()=>false)};
+  });
+  expect(result).toEqual({different:true,format:'ligate.record',version:1,old:false});
+});

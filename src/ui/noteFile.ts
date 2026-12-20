@@ -1,10 +1,11 @@
+import {serializeRecord,parseRecord} from '../core/recordFile';
 import type { NotebookEntry, NoteBlock } from '../core/types';
 import { clean } from './NotePrint';
 
 export function saveNote(entry: NotebookEntry) {
   const a = document.createElement('a');
   a.download = (entry.name || 'Note').replace(/[\\/:*?"<>|]/g,'_') + '.ligatenote';
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(entry)], {type:'application/json'}));
+  a.href = URL.createObjectURL(new Blob([serializeRecord(entry)], {type:'application/json'}));
   a.click();
   window.dispatchEvent(new Event('ligate-save'));
   setTimeout(() => URL.revokeObjectURL(a.href),30000);
@@ -26,7 +27,7 @@ function valid(b: NoteBlock) {
 }
 
 export function readNote(text: string): NotebookEntry {
-  const n = JSON.parse(text) as NotebookEntry;
+  const n = parseRecord(text) as NotebookEntry;
   if(n?.attachment && (typeof n.attachment.name!=='string'||typeof n.attachment.data!=='string'||
       !/^[a-zA-Z0-9+/]*={0,2}$/.test(n.attachment.data)))throw Error('Invalid attachment');
   if (n?.kind !== 'notebook' || typeof n.name !== 'string' || !strings(n.links) ||

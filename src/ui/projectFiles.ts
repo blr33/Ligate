@@ -1,3 +1,4 @@
+import {serializeRecord,parseRecord} from '../core/recordFile';
 import type { Item } from '../core/types';
 import type { Tracked } from '../state/store';
 import { readNote } from './noteFile';
@@ -15,7 +16,7 @@ const safe=(s:string)=>s.replace(/[\x00-\x1f<>:"/\\|?*]/g,'_').slice(0,90).trim(
   .replace(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i,'_$1$2') || 'Untitled';
 
 export function readRecord(raw:string):Item {
-  const item=JSON.parse(raw) as Item;
+  const item=parseRecord(raw);
   if(typeof item.id!=='string'||!item.id||typeof item.name!=='string')throw Error('Invalid record');
   if(item.kind==='notebook')return readNote(raw);
   if((item.kind!==undefined && item.kind!=='dna' && item.kind!=='protein')||
@@ -63,12 +64,24 @@ export class Project {
   private dirs=new Set<string>();
   private ids=new Map<string,string>();
   private index:string|null=null;
+  private metadata:Record<string,unknown>={};
+  // Unchanged records reuse their existing bytes, including older file layouts.
+  private encoded=new WeakMap<Item,string>();
+  private encode(item:Item){
+    const cached=this.encoded.get(item);
+    if(cached!==undefined)return cached;
+    const text=serializeRecord(item);
+    this.encoded.set(item,text);
+    return text;
+  }
   constructor(readonly disk:Disk){}
   async open():Promise<Tracked|null>{
     const raw=await this.disk.read(manifest);
     if(raw===null)return null;
     const m=JSON.parse(raw);
-    if(m.version!==1||![m.records,m.folders,m.oligos,m.alignments].every(Array.isArray)||!m.folderOf)throw Error('Invalid project');
+    if(m.version!==1||(m.format!==undefined&&m.format!=='ligate.workspace'))throw Error('Unsupported workspace format. No files changed.');
+    this.metadata=Object.fromEntries(Object.entries(m).filter(([key])=>!['format','version','records','folders','folderOf','oligos','alignments','versions'].includes(key)));
+    if(![m.records,m.folders,m.oligos,m.alignments].every(Array.isArray)||!m.folderOf)throw Error('Invalid project');
     if(Array.isArray(m.versions))this.versions=m.versions.filter((v:Version)=>v&&[v.id,v.name,v.at,v.mode,v.token].every(x=>typeof x==='string'));
     const data:Tracked={documents:[],proteins:[],notes:[],folders:m.folders,folderOf:m.folderOf,oligos:m.oligos,alignments:m.alignments};
     for(const {id,path} of m.records){
@@ -81,7 +94,7 @@ export class Project {
       if(item.kind==='notebook')data.notes.push(item);
       else if(item.kind==='protein')data.proteins.push(item);
       else data.documents.push(item);
-      this.files.set(path,text);this.ids.set(id,path);
+      this.encoded.set(item,text);this.files.set(path,text);this.ids.set(id,path);
     }
     const plan=layout(data);
     if(plan.records.some(r=>this.ids.get(r.id)!==r.path))throw Error('The project index and record names differ. No files changed.');
@@ -94,21 +107,32 @@ export class Project {
     if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
     const versions=[...this.versions];
     const at=new Date().toISOString();
-    const archived=new Set(versions.map(v=>v.id));
-    const pending=records.filter(r=>{
-      const path=this.ids.get(r.id);
-      return r.id===manual||!path||this.files.get(path)!==JSON.stringify(r.item)||!archived.has(r.id);
-    });
-    if(pending.length)await this.disk.mkdir('Ligate versions');
-    for(const {id,item} of pending){
-      const token=crypto.randomUUID();
-      await this.disk.write(versionPath(token),JSON.stringify(item),null);
+    const latest=new Map(versions.map(v=>[v.id,v]));
+    const contents=new Map(records.map(r=>[r.path,this.encode(r.item)]));
+    const snapshots=new Map<string,string>();
+    for(const {id,path,item} of records){
+      const oldPath=this.ids.get(id);
+      const before=oldPath?this.files.get(oldPath):null;
+      const text=contents.get(path)!;
+      const last=latest.get(id);
+      if(last&&text===before&&manual!==id)continue;
+      // An explicit save is a history event even when the bytes are identical.
+      const reuse=last&&text===before&&await this.readVersion(last)===text;
+      const token=reuse?last.token:crypto.randomUUID();
+      if(!reuse)snapshots.set(token,text);
       versions.push({id,name:item.name,mode:manual===id?'Save':'Autosave',at,token});
     }
-    const index=JSON.stringify({version:1,versions,folders:data.folders,folderOf:data.folderOf,oligos:data.oligos,
-      alignments:data.alignments,records:records.map(({id,path})=>({id,path}))});
-    if(await this.disk.read(manifest)!==this.index)throw Error('Project changed on disk. Reopen before saving.');
-    const contents=new Map(records.map(r=>[r.path,JSON.stringify(r.item)]));
+    const index=JSON.stringify({format:'ligate.workspace',version:1,...this.metadata,folders:data.folders,
+      folderOf:data.folderOf,records:records.map(({id,path})=>({id,path})),oligos:data.oligos,
+      alignments:data.alignments,versions},null,2)+'\n';
+    // Check for external edits before writing any snapshot or moved copy.
+    for(const {id,path} of records){
+      const old=this.ids.get(id);
+      if(old&&(old!==path||this.files.get(old)!==contents.get(path))&&await this.disk.read(old)!==this.files.get(old))
+        throw Error('File already exists or changed outside Ligate: '+old);
+    }
+    if(snapshots.size)await this.disk.mkdir('Ligate versions');
+    for(const [token,text] of snapshots)await this.disk.write(versionPath(token),text,null);
     for(const dir of dirs)if(!this.dirs.has(dir))await this.disk.mkdir(dir);
     for(const [path,text] of contents){
       const old=this.files.get(path)??null;

@@ -22,8 +22,9 @@ export function restoreLocal(){
 }
 const describe=(error:unknown)=>error instanceof Error?error.message:String(error);
 
-export function ProjectLocation(){
+export function ProjectLocation({trigger,onPath}:{trigger:React.RefObject<HTMLButtonElement|null>;onPath:(path:string)=>void}){
 
+  const sidebarOpen=useStore(state=>state.sidebarOpen);
   const [label,setLabel]=useState('Set project folder');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
@@ -109,7 +110,8 @@ export function ProjectLocation(){
       suspended.current=true;
       if(contents)useStore.getState().loadProject(contents);
       disk.current=next;archiveChanged(next);
-      setLabel(target.name);
+      const path=target.name||'Selected directory';
+      setLabel(path);onPath(path);
       setStatus('Saving…');
       dirty.current=true;
       suspended.current=false;
@@ -122,7 +124,7 @@ export function ProjectLocation(){
     }finally{suspended.current=false;setBusy(false);}
   }
   return <div className="ml-auto flex min-w-0 items-center gap-2 pr-3 text-xs">
-    <button className="truncate hover:underline" aria-label="Set project folder" title={label} disabled={busy} onClick={choose}>{label} ▾</button>
+    <button ref={trigger} hidden={sidebarOpen} className="truncate hover:underline" aria-label={sidebarOpen?undefined:'Set project folder'} title={label} disabled={busy} onClick={choose}>{label} ▾</button>
     <span role="status" className="shrink-0 opacity-70">{busy?'Opening…':status}</span>
     {error&&<div role="alert" className="fixed top-10 right-3 z-[125] max-w-md rounded bg-navy p-3 text-white shadow-lg">
       {error} <button className="underline" onClick={()=>{setError('');if(dirty.current)void save.current();}}>{dirty.current?'Retry':'Dismiss'}</button>

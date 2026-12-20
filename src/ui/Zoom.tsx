@@ -22,7 +22,9 @@ export function useZoom(ref:RefObject<HTMLDivElement|null>,pane:Pane,rotate=fals
         change(state[pane]*Math.exp(-amount*.008),true);
       }else if(rotate&&!e.shiftKey){
         e.preventDefault();
-        state.adjustMap('rotation',(state.rotation+amount*.003)%(Math.PI*2),true);
+        const arc=el?.querySelector<SVGSVGElement>('[data-arc-map]');
+        const step=arc?-Number(arc.dataset.step):.003;
+        state.adjustMap('rotation',(state.rotation+amount*step)%(Math.PI*2),true);
       }else if(pane==='linearZoom'&&el && el.scrollWidth>el.clientWidth && Math.abs(e.deltaY)>Math.abs(e.deltaX) &&
         (el.scrollHeight<=el.clientHeight || (amount<0?el.scrollTop<=0:el.scrollTop+el.clientHeight>=el.scrollHeight-1))){
         e.preventDefault();el.scrollLeft+=amount;

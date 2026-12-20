@@ -20,6 +20,7 @@ async function database(){
 }
 
 let previous=new Map<string,string>();
+let previousKeys=new Map<string,string[]>();
 export function rememberLocal(data:Tracked){
   previous=new Map([...data.documents,...data.proteins,...data.notes].map(item=>[item.id,JSON.stringify(item)]));
 }
@@ -27,19 +28,23 @@ export async function archiveLocal(data:Tracked,manual:string|null){
   const db=await database();
   const tx=db.transaction('records','readwrite');
   const next=new Map<string,string>();
+  const keys=new Map(previousKeys);
   const at=new Date().toISOString();
   for(const item of [...data.documents,...data.proteins,...data.notes]){
     const raw=JSON.stringify(item);
     next.set(item.id,raw);
     if(raw===previous.get(item.id)&&manual!==item.id)continue;
-    tx.objectStore('records').add(raw,[item.id,at,crypto.randomUUID(),manual===item.id?'Save':'Autosave',item.name]);
+    const key=[item.id,at,crypto.randomUUID(),manual===item.id?'Save':'Autosave',item.name];
+    const reuse=raw===previous.get(item.id)?keys.get(item.id):undefined;
+    tx.objectStore('records').add(reuse??raw,key);
+    if(!reuse)keys.set(item.id,key);
   }
   db.close();
   await new Promise<void>((resolve,reject)=>{
     tx.oncomplete=()=>resolve();
     tx.onabort=()=>reject(tx.error);
   });
-  previous=next;
+  previous=next;previousKeys=keys;
 }
 async function localRequest<T>(request:(store:IDBObjectStore)=>IDBRequest<T>){
   const db=await database();
@@ -76,7 +81,8 @@ export function Versions({id,close}:{id:string;close?:()=>void}){
   async function open(v:Version){
     try{
       const source=project;
-      const raw=source?await source.readVersion(v):await localRequest<string>(s=>s.get([id,v.at,v.token,v.mode,v.name]));
+      const value=source?await source.readVersion(v):await localRequest<string|string[]>(s=>s.get([id,v.at,v.token,v.mode,v.name]));
+      const raw=Array.isArray(value)?await localRequest<string>(s=>s.get(value)):value;
       if(!raw || source!==project)throw Error();
       const item=readRecord(raw);
       if(item.id!==id)throw Error();
@@ -90,7 +96,7 @@ export function Versions({id,close}:{id:string;close?:()=>void}){
     {error && <p role="alert">{error}</p>}
     {!rows.length && <p className="py-2 opacity-65">No saved versions yet.</p>}
     <ol className="max-h-[38vh] overflow-auto">{rows.filter(v=>v.id===id).map(v=>
-      <li key={v.token} className="flex items-center gap-2 border-t border-current/10 py-2">
+      <li key={v.at+v.token} className="flex items-center gap-2 border-t border-current/10 py-2">
         <div className="min-w-0 flex-1"><div>{v.mode} · {new Date(v.at).toLocaleString()}</div>
           <div className="truncate opacity-60">{v.name}</div></div>
         <button className="text-teal hover:underline" onClick={()=>void open(v)}>Open copy</button>

@@ -1,3 +1,4 @@
+import {ExplorerDialog,type ExplorerAction} from './ui/ExplorerDialogs';
 import {droppedFiles} from './ui/FileDrop';
 import {Launcher,type Group} from './ui/Launcher';
 import {BulkImport} from './ui/BulkImport';
@@ -5,11 +6,12 @@ import {PrimerCard} from './ui/PrimerCard';
 import {Versions,manualSave} from './ui/Versions';
 import { ProjectLocation } from './ui/ProjectLocation';
 import { readRecord } from './ui/projectFiles';
+import {serializeRecord} from './core/recordFile';
 import { ActionMenu, type Action } from './ui/ActionMenu';
 import { AttachDialog } from './ui/PrimerReview';
 import Visibility, { type Tracks } from './ui/Visibility';
 import { readNote, saveNote } from './ui/noteFile';
-import Modal, { DialogNavigation, buttonClass, inputClass, primaryButtonClass } from './ui/Modal';
+import Modal, { DialogNavigation } from './ui/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toFasta } from './core/fasta';
 import { toGenBank } from './core/genbank';
@@ -86,7 +88,11 @@ export default function App() {
   const [overZip,setOverZip]=useState(false);
   const [historyItem,setHistoryItem]=useState<Item|null>(null);
   const [translationStrand,setTranslationStrand]=useState<Strand|null>(null);
-  const [copySource,setCopySource]=useState<Item|null>(null);
+  const [explorer,setExplorer]=useState<ExplorerAction|null>(null);
+  const [workspacePath,setWorkspacePath]=useState('');
+  const folderTrigger=useRef<HTMLButtonElement>(null);
+  const chooseFolder=()=>folderTrigger.current?.click();
+  const newProject=()=>setExplorer({kind:'project'});
   const [draft,setDraft]=useState<{kind:NewItemKind;text:string}|null>(null);
   const [filter, setFilter] = useState('');
   useEffect(() => {
@@ -152,7 +158,7 @@ export default function App() {
   useEffect(() => {
     const store = useStore.getState();
     if (store.items().length === 0) {
-      const folder = {id:newId('folder'),name:'Example project',parentId:null};
+      const folder = {id:newId('folder'),name:'Example project',parentId:null,project:true};
       const demo = demoPlasmid();
       store.loadProject({documents:[demo],folders:[folder],folderOf:{[demo.id]:folder.id},
         notes:[],proteins:[],oligos:[],alignments:[]});
@@ -233,7 +239,7 @@ export default function App() {
           newItem: () => setDialog('new'),
           undo: store.undo,
           redo: store.redo,
-          duplicateItem: () => {if(item)setCopySource(item);},
+          duplicateItem: () => {if(item)setExplorer({kind:'copy',item});},
           importSequences: () => setDialog('import'),
           insertBases: () => setDialog('insert'),
           replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
@@ -327,8 +333,8 @@ export default function App() {
     const dialog=(name:string,kind:DialogKind)=>command(name,()=>setDialog(kind));
     const from=(strand:Strand)=>()=>{setTranslationStrand(strand);setDialog('translate');};
     const groups:Group[]=[
-      {name:'Project',icon:'M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M11 11h2v3h-2z',items:[
-        command('New project folder',()=>{const name=window.prompt('Project name')?.trim();if(name){store.createFolder(name,null);store.setDisplay({sidebarOpen:true});}}),
+      {name:'Project',run:newProject,icon:'M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M11 11h2v3h-2z',items:[
+        command('New project',newProject),
         command('Import from Benchling…',()=>setBulk([]))]},
       {name:'Notebook entry',icon:'M6 3h9l4 4v14H6z M14 3v6h5 M9 13h7 M9 17h5',run:make('notebook'),items:[
         command('New notebook entry',make('notebook')),command('Open entry file…',()=>fileInput.current?.click())]},
@@ -397,15 +403,33 @@ export default function App() {
       onContextMenu={e=>{
         const elem=e.target as Element;
         const tab=elem.closest<HTMLElement>('[data-record-tab]');
-        const source=store.items().find(i=>i.id===tab?.dataset.recordTab);
+        const file=elem.closest<HTMLElement>('[data-file-id]');
+        const folderId=elem.closest<HTMLElement>('[data-folder-id]')?.dataset.folderId;
+        const folder=store.folders.find(f=>f.id===folderId);
+        const source=store.items().find(i=>i.id===(tab?.dataset.recordTab??file?.dataset.fileId));
         const primer=elem.closest<HTMLElement>('[data-attached-primer]')?.dataset.attachedPrimer;
-        if(!source && !primer)return;
+        const translation=elem.closest<HTMLElement>('[data-translation-row]')?.dataset.translationRow;
+        if(!source && !folder && !primer && !translation)return;
         e.preventDefault();
         const x=e.clientX,y=e.clientY;
         if(source)setPopup({x,y,label:source.name,actions:[
           {label:'Duplicate',run:()=>store.copyItem(source.id)},
-          {label:'Copy to…',run:()=>setCopySource(source)},
+          {label:'Copy to…',run:()=>setExplorer({kind:'copy',item:source})},
+          {label:'Move to…',run:()=>setExplorer({kind:'move',item:source})},
+          {label:'Rename…',run:()=>setExplorer({kind:'rename',item:source})},
+          {label:'Download copy',run:()=>download(serializeRecord(source),source.name+(source.kind==='notebook'?'.ligatenote':'.ligate'))},
           {label:'Version history',run:()=>setHistoryItem(source)},
+        ]});
+        else if(folder)setPopup({x,y,label:folder.name,actions:[
+          {label:'New folder…',run:()=>setExplorer({kind:'folder',parent:folder})},
+          {label:'Create files here',run:()=>store.selectFolder(folder.id)},
+          {label:'Rename…',run:()=>setExplorer({kind:'renameFolder',folder})},
+          {label:'Remove '+(folder.project?'project':'folder')+'…',run:()=>{
+            if(window.confirm('Remove “'+folder.name+'” and move its contents up one level?'))store.removeFolder(folder.id);
+          }},
+        ]});
+        else if(translation)setPopup({x,y,label:'Translation',actions:[
+          {label:'Delete translation',run:()=>store.deleteTranslation(translation)},
         ]});
         else if(primer)setPopup({x,y,label:'Primer',actions:[
           {label:'Detach primer',run:()=>store.removePrimer(primer)},
@@ -466,7 +490,7 @@ export default function App() {
             </button>;
           })}
         </div>
-        <ProjectLocation/>
+        <ProjectLocation trigger={folderTrigger} onPath={setWorkspacePath}/>
       </header>
 
       <TabStrip />
@@ -476,14 +500,14 @@ export default function App() {
       {historyItem && <Modal title={'Version history · '+historyItem.name} onClose={()=>setHistoryItem(null)}>
         <Versions id={historyItem.id} close={()=>setHistoryItem(null)}/>
       </Modal>}
-      {copySource && <CopyDialog doc={copySource} close={()=>setCopySource(null)}/>}
+      {explorer && <ExplorerDialog action={explorer} path={workspacePath} choose={chooseFolder} close={()=>{setExplorer(null);setFilter('');}}/>}
 
       <div className="flex min-h-0 flex-1">
         <Rail
           onNew={launch}
           onSearch={() => store.setDisplay({searchOpen:!searchOpen})}
           searchOpen={searchOpen}
-          onProjects={() => store.setDisplay({sidebarOpen:!sidebarOpen})}
+          onProjects={() => store.setDisplay({sidebarOpen:!sidebarOpen,searchOpen:false})}
           projectsOpen={sidebarOpen}
         />
 
@@ -503,10 +527,20 @@ export default function App() {
 
         {sidebarOpen && (
           <aside className="flex w-64 shrink-0 flex-col max-[960px]:absolute max-[960px]:left-12 max-[960px]:z-40 max-[960px]:h-[85vh] bg-white dark:bg-navy-700 border-r border-current/10">
+            <div className="border-b border-current/10 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">File Explorer</h2>
+                <button className="text-[11px] font-medium text-emerald-700 hover:underline dark:text-teal"
+                  aria-label="Set project folder" onClick={chooseFolder}>{workspacePath?'Change path':'Set path…'}</button>
+              </div>
+              <div title={workspacePath||'Choose a workspace directory to save on disk'} className="mt-1 truncate text-[11px] opacity-65">
+                {workspacePath?'Workspace · '+workspacePath:'Browser storage · No folder selected'}
+              </div>
+            </div>
             <div className="flex items-center gap-1 px-2 pt-2">
               <input
                 className="min-w-0 flex-1 rounded border border-current/15 bg-transparent px-2 py-1 text-[12px] outline-none focus:border-teal"
-                placeholder="Search projects"
+                placeholder="Search files"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               />
@@ -514,9 +548,14 @@ export default function App() {
                 className="rounded border border-current/15 px-2 py-1 text-[12px] hover:bg-current/10"
                 title="New folder"
                 aria-label="New folder"
-                onClick={() => store.createFolder('New folder', null)}
+                onClick={() => {
+                  const names=new Set(store.folders.filter(f=>!f.parentId).map(f=>f.name));
+                  let name='New folder';
+                  for(let i=2;names.has(name);i++)name='New folder '+i;
+                  store.createFolder(name,null);
+                }}
               >
-                {'\u{1F4C1}+'}
+                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" strokeLinejoin="round" aria-hidden><path d="M3 5h7l2 3h9v12H3z M12 11v6 M9 14h6"/></svg>
               </button>
             </div>
             <button
@@ -542,9 +581,8 @@ export default function App() {
               onOpen={store.setActive}
               onToggleFolder={store.toggleFolder}
               onMove={store.moveItem}
-              onNewFolder={(parentId) => store.createFolder('New folder', parentId)}
+              destinationId={store.destinationId}
               onRenameFolder={store.renameFolder}
-              onRemoveFolder={store.removeFolder}
             />
           </aside>
         )}
@@ -965,7 +1003,7 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
     case 'linear':
       return <><PrimerCard doc={doc} open={showPrimer}/><LinearMap {...mapProps}/></>;
     case 'map':
-      return <PlasmidMap {...mapProps}/>;
+      return <><PrimerCard doc={doc} open={showPrimer}/><PlasmidMap {...mapProps}/></>;
     case 'sequence':
     case 'split':
       return (
@@ -980,6 +1018,7 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
           tracks={tracks}
           toggleIndices={toggleIndices}
           openTranslation={openTranslation}
+          onDeleteTranslation={store.deleteTranslation}
           onDetachPrimer={store.removePrimer}
           onShowPrimer={showPrimer}
           showFrames={store.showFrames}
@@ -1077,12 +1116,12 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
     <nav className="flex w-12 shrink-0 flex-col items-center gap-1 bg-navy py-2 text-white" aria-label="Main">
       <button
         className={`${button} ${projectsOpen ? 'bg-white/15' : ''}`}
-        title="Projects"
-        aria-label="Projects"
+        title="File Explorer"
+        aria-label="File Explorer"
         aria-pressed={projectsOpen}
         onClick={onProjects}
       >
-        {'\u{1F4C1}'}
+        <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" strokeLinejoin="round" aria-hidden><path d="M3 5h7l2 3h9v12H3z M3 10h18"/></svg>
       </button>
       <button
         className={`${button} ${searchOpen ? 'bg-white/15' : ''}`}
@@ -1105,41 +1144,6 @@ function Rail({ onNew, onSearch, searchOpen, onProjects, projectsOpen }: {
  * with the panel itself opening to its left. Each panel carries its own
  * Create button at the top, where Benchling puts it.
  */
-function CopyDialog({doc,close}:{doc:Item;close:()=>void}) {
-  const store=useStore();
-  const [name,setName]=useState(doc.name+' copy');
-  const [folder,setFolder]=useState(store.folderOf[doc.id] ?? '');
-  const paths=new Map(store.folders.map(f=>[f.id,f]));
-  function path(id:string):string {
-    const parts:string[]=[];
-    const seen=new Set<string>();
-    let dir=paths.get(id);
-    while(dir && !seen.has(dir.id)) {
-      seen.add(dir.id);
-      parts.unshift(dir.name);
-      dir=paths.get(dir.parentId ?? '');
-    }
-    return parts.join(' / ');
-  }
-  return <Modal title="Copy to folder" onClose={close} footer={<>
-    <button className={buttonClass} onClick={close}>Cancel</button>
-    <button className={primaryButtonClass} type="submit" form="copy-record" disabled={!name.trim()}>Create copy</button>
-  </>}>
-    <form id="copy-record" className="grid gap-3" onSubmit={e=>{
-      e.preventDefault();
-      if(!name.trim())return;
-      store.copyItem(doc.id,name,folder||null);
-      close();
-    }}>
-      <label>Copy name<input className={inputClass} autoFocus value={name} onChange={e=>setName(e.target.value)}/></label>
-      <label>Destination<select className={inputClass} value={folder} onChange={e=>setFolder(e.target.value)}>
-        <option value="">Project root</option>
-        {store.folders.map(f=><option key={f.id} value={f.id}>{path(f.id)}</option>)}
-      </select></label>
-    </form>
-  </Modal>;
-}
-
 function ExportPanel({doc,download}: {doc:DnaSequence; download:(text:string,name:string)=>void}) {
   const [format,setFormat] = useState('gb');
   const [colors,setColors] = useState(true);

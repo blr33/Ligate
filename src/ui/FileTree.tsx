@@ -27,9 +27,9 @@ interface Props {
   onOpen: (id: string) => void;
   onToggleFolder: (id: string) => void;
   onMove: (itemId: string, folderId: string | null) => void;
-  onNewFolder: (parentId: string | null) => void;
+  destinationId:string|null;
   onRenameFolder: (id: string, name: string) => void;
-  onRemoveFolder: (id: string) => void;
+
 }
 
 export default function FileTree(props: Props) {
@@ -65,7 +65,7 @@ export default function FileTree(props: Props) {
 
 function FolderRow({
   folder, depth, items, folders, folderOf, collapsed, activeId, onOpen, onToggleFolder, onMove,
-  onNewFolder, onRenameFolder, onRemoveFolder, dropTarget, setDropTarget,
+  destinationId, onRenameFolder, dropTarget, setDropTarget,
 }: Props & { folder: Folder; depth: number; dropTarget: string | null | undefined; setDropTarget: (id: string | null | undefined) => void }) {
   const [renaming, setRenaming] = useState(false);
   const open = !collapsed.includes(folder.id);
@@ -77,9 +77,11 @@ function FolderRow({
     <div>
       <div
         className={[
-          'group flex items-center gap-1 rounded px-1 py-1',
+          'group flex items-center gap-1.5 rounded px-1 py-1.5',
+          destinationId===folder.id?'bg-teal/10':'',
           dropTarget === folder.id ? 'bg-teal/25' : 'hover:bg-current/5',
         ].join(' ')}
+        data-folder-id={folder.id} data-folder-kind={folder.project?'project':'folder'}
         style={{ paddingLeft: 4 + depth * 12 }}
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTarget(folder.id); }}
         onDragLeave={() => setDropTarget(undefined)}
@@ -98,7 +100,10 @@ function FolderRow({
         >
           {open ? '\u25BE' : '\u25B8'}
         </button>
-        <span aria-hidden className="shrink-0 opacity-70">{open ? '\u{1F4C2}' : '\u{1F4C1}'}</span>
+        <svg width="15" height="15" className={folder.project?'shrink-0 text-teal':'shrink-0 text-amber-600'} viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+          <path d={folder.project?'M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M11 11h2v3h-2z':'M3 5h7l2 3h9v12H3z'}/>
+        </svg>
         {renaming ? (
           <input
             className="min-w-0 flex-1 rounded border border-teal bg-transparent px-1 outline-none"
@@ -117,24 +122,19 @@ function FolderRow({
             {folder.name}
           </button>
         )}
+        {folder.project&&<span className="text-[10px] opacity-55">Project</span>}
         <span className="shrink-0 opacity-35">{count}</span>
-        <span className="flex shrink-0 opacity-0 group-hover:opacity-70">
-          <button className="px-1" title="New folder inside" aria-label={`New folder inside ${folder.name}`}
-                  onClick={() => onNewFolder(folder.id)}>+</button>
-          <button className="px-1" title="Delete folder" aria-label={`Delete folder ${folder.name}`}
-                  onClick={() => onRemoveFolder(folder.id)}>×</button>
-        </span>
       </div>
 
       {open && (
         <>
           {children.map((child) => (
             <FolderRow key={child.id} folder={child} depth={depth + 1}
-                       {...{ items, folders, folderOf, collapsed, activeId, onOpen, onToggleFolder, onMove, onNewFolder, onRenameFolder, onRemoveFolder, dropTarget, setDropTarget }} />
+                       {...{ items, folders, folderOf, collapsed, activeId, onOpen, onToggleFolder, onMove, destinationId, onRenameFolder, dropTarget, setDropTarget }} />
           ))}
           {buildLineage(inside).map((node) => (
             <ItemRow key={node.item.id} node={node} depth={depth + 1}
-                     {...{ items, folders, folderOf, collapsed, activeId, onOpen, onToggleFolder, onMove, onNewFolder, onRenameFolder, onRemoveFolder }} />
+                     {...{ items, folders, folderOf, collapsed, activeId, onOpen, onToggleFolder, onMove, destinationId, onRenameFolder }} />
           ))}
           {inside.length === 0 && children.length === 0 && (
             <p className="py-1 opacity-35" style={{ paddingLeft: 24 + depth * 12 }}>Empty</p>
@@ -155,6 +155,7 @@ function ItemRow({ node, depth, activeId, onOpen, ...rest }: Props & { node: Lin
           item.id === activeId ? 'bg-teal/20' : 'hover:bg-current/5',
         ].join(' ')}
         style={{ paddingLeft: 8 + depth * 12 }}
+        data-file-id={item.id}
         draggable
         onDragStart={(e) => e.dataTransfer.setData('text/ligate-item', item.id)}
       >

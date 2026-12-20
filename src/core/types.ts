@@ -15,6 +15,8 @@ export interface Feature {
   notes?: Record<string, string>;
   /** True when the feature runs across the origin of a circular sequence. */
   wraps?: boolean;
+  /** Deleting a derived translation leaves its coding annotation intact. */
+  translationDeleted?: boolean;
 }
 
 export interface Primer {

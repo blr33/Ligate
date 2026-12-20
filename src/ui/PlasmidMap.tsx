@@ -1,3 +1,4 @@
+import {ArcMap} from './ArcMap';
 import {useZoom} from './Zoom';
 import {useStore} from '../state/store';
 import type { Tracks } from './Visibility';
@@ -32,6 +33,7 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
   const viewport=useRef<HTMLDivElement>(null);
   const {zoom,controls}=useZoom(viewport,'zoom',circular);
 
+  const arc=circular && zoom>=2;
   const visibleSites = useMemo(() => {
     if (!onlyUniqueCutters) return cutSites;
     const grouped = groupByEnzyme(cutSites);
@@ -42,26 +44,26 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
 
   const featureLabels = useMemo(
     () =>
-      layoutLabels(
+      arc?[]:layoutLabels(
         doc.features.map((f) => ({ item: f, angle: angleFor((f.start + f.end) / 2, n)+rotation })),
         CY,
         BACKBONE + 40,
         15,
         { top: 24, bottom: SIZE - 24 },
       ),
-    [doc.features, n,rotation],
+    [doc.features, n,rotation,arc],
   );
 
   const siteLabels = useMemo(
     () =>
-      layoutLabels(
+      arc?[]:layoutLabels(
         visibleSites.map((s) => ({ item: s, angle: angleFor(s.topCut, n)+rotation })),
         CY,
         BACKBONE + 92,
         14,
         { top: 16, bottom: SIZE - 16 },
       ),
-    [visibleSites, n,rotation],
+    [visibleSites, n,rotation,arc],
   );
 
   // Measure the labels as drawn, including the outward-facing text anchors.
@@ -70,15 +72,16 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
   useLayoutEffect(()=>{
     const el=viewport.current;
     if(!el)return;
+    if(arc){el.scrollTop=0;el.scrollLeft=0;return;}
     el.scrollLeft=el.scrollWidth*center.current.x-el.clientWidth/2;
     el.scrollTop=el.scrollHeight*center.current.y-el.clientHeight/2;
-  },[zoom]);
+  },[zoom,arc]);
   const svg = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
     if (!svg.current) return;
     const box = svg.current.getBBox();
     setPadding(Math.ceil(Math.max(0,-box.x,box.x + box.width - SIZE)) + 10);
-  },[doc,siteLabels,featureLabels,tracks.mapAnnotations,tracks.mapLabels]);
+  },[doc,siteLabels,featureLabels,tracks.mapAnnotations,tracks.mapLabels,arc]);
 
   const drag = useMapDrag(n, onSelect, (x, y, initial) => {
     if (!circular) {
@@ -101,6 +104,8 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
         const el=e.currentTarget;
         center.current={x:(el.scrollLeft+el.clientWidth/2)/el.scrollWidth,y:(el.scrollTop+el.clientHeight/2)/el.scrollHeight};
       }}>
+    {arc ? <ArcMap doc={doc} tracks={tracks} sites={visibleSites} rings={rings}
+      selection={selection} rotation={rotation} zoom={zoom} onSelect={onSelect}/> :
     <svg {...drag}
       style={{width:zoom*100+'%',height:zoom*100+'%',maxWidth:'none'}}
       ref={svg} viewBox={`${-padding} 0 ${SIZE + 2*padding} ${SIZE}`}
@@ -234,7 +239,7 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
       <text x={CX} y={CY + 32} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.45}>
         {circular ? 'circular' : 'linear'}
       </text>
-    </svg>
+    </svg>}
       </div>
     </div>
   );
