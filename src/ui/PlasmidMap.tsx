@@ -14,7 +14,7 @@ interface Props {
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
   selection: Selection | null;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => void;
 }
 
 const SIZE = 620;
@@ -119,7 +119,7 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
             className="cursor-pointer"
             onClick={(e) => {
               e.stopPropagation();
-              onSelect({ start: f.start, end: f.end, strand: f.strand });
+              onSelect({ start: f.start, end: f.end, strand: f.strand }, e.shiftKey);
             }}
           >
             <title>{`${f.name} (${f.type}) ${f.start + 1}–${f.end}`}</title>
@@ -134,7 +134,7 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
           <g key={`label-${item.id}`} className="cursor-pointer hover:underline"
             onClick={e => {
               e.stopPropagation();
-              onSelect({ start: item.start, end: item.end, strand: item.strand });
+              onSelect({ start: item.start, end: item.end, strand: item.strand }, e.shiftKey);
             }}>
             <polyline
               points={`${anchor.x},${anchor.y} ${x + (side === 'right' ? -10 : 10)},${y}`}
@@ -182,7 +182,7 @@ export default function PlasmidMap({ tracks, doc, cutSites, onlyUniqueCutters, s
               className="cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
-                onSelect({ start: item.siteStart, end: Math.min(n, item.siteStart + item.enzyme.size), strand: item.strand });
+                onSelect({ start: item.siteStart, end: Math.min(n, item.siteStart + item.enzyme.size), strand: item.strand }, e.shiftKey);
               }}
             >
               {`${item.enzyme.name} (${formatBases(item.topCut + 1)})`}

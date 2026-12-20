@@ -14,7 +14,7 @@ interface Props {
   cutSites: CutSite[];
   onlyUniqueCutters: boolean;
   selection: Selection | null;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => void;
 }
 
 const WIDTH = 1100;
@@ -74,7 +74,7 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
           const labelY = AXIS_Y - 24 - (topHeight - 1 - row) * 14;
           return (
             <g key={`${site.enzyme.name}-${site.topCut}-${i}`} className="cursor-pointer hover:underline"
-              onClick={() => onSelect({ start: site.siteStart, end: Math.min(n, site.siteStart + site.enzyme.size), strand: site.strand })}>
+              onClick={e => onSelect({ start: site.siteStart, end: Math.min(n, site.siteStart + site.enzyme.size), strand: site.strand }, e.shiftKey)}>
               <text x={at} y={labelY} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>
                 {`${site.enzyme.name} (${site.topCut + 1})`}
               </text>
@@ -117,7 +117,7 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
             <g
               key={feature.id}
               className="cursor-pointer"
-              onClick={() => onSelect({ start: feature.start, end: feature.end, strand: feature.strand })}
+              onClick={e => onSelect({ start: feature.start, end: feature.end, strand: feature.strand }, e.shiftKey)}
             >
               <title>{`${feature.name} — ${feature.type}, bases ${feature.start + 1}–${feature.end}`}</title>
               <path d={arrow(from, to, y, BAR, feature.strand)} fill={color} opacity={selected ? 1 : 0.85} />
@@ -149,7 +149,7 @@ export default function LinearMap({ tracks, doc, cutSites, onlyUniqueCutters, se
           const primer = doc.primers.find((p) => p.id === binding.primerId);
           return (
             <g key={i} className="cursor-pointer"
-               onClick={() => onSelect({ start: binding.start, end: binding.end, strand: binding.strand })}>
+               onClick={e => onSelect({ start: binding.start, end: binding.end, strand: binding.strand }, e.shiftKey)}>
               <title>{`${primer?.name ?? 'primer'} binds ${binding.start + 1}–${binding.end}`}</title>
               <path d={arrow(from, to, y, 7, binding.strand)} fill="#2F6FD0" opacity={0.9} />
               <text x={to + 4} y={y + 3} fontSize={10} fill="currentColor" opacity={0.7}>{primer?.name ?? ''}</text>

@@ -13,7 +13,7 @@ const td = 'px-3 py-1.5 border-b border-current/10';
 
 interface Common {
   doc: DnaSequence;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => void;
 }
 
 export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Common & {
@@ -58,7 +58,7 @@ export function EnzymesTable({ doc, cutSites, onlyUniqueCutters, onSelect }: Com
                     <button
                       key={site.topCut}
                       className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
-                      onClick={() => onSelect({ start: site.siteStart, end: Math.min(doc.seq.length, site.siteStart + site.enzyme.size), strand: site.strand })}
+                      onClick={e => onSelect({ start: site.siteStart, end: Math.min(doc.seq.length, site.siteStart + site.enzyme.size), strand: site.strand }, e.shiftKey)}
                     >
                       {formatBases(site.topCut + 1)}
                     </button>
@@ -107,7 +107,7 @@ export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: 
             <tr
               key={f.id}
               className="cursor-pointer hover:bg-current/5"
-              onClick={() => onSelect({ start: f.start, end: f.end, strand: f.strand })}
+              onClick={e => onSelect({ start: f.start, end: f.end, strand: f.strand }, e.shiftKey)}
             >
               <td className={td}>
                 <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: featureColor(f) }} />
@@ -184,9 +184,18 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
         <tbody>
           {doc.primers.map((p) => {
             const hits = bindings.filter((b) => b.primerId === p.id);
+            const first = hits[0];
             return (
               <tr key={p.id} className="hover:bg-current/5">
-                <td className={td}>{p.name}</td>
+                <td className={td}>
+                  {first ? (
+                    <button id={`primer-row-${p.id}`} className="cursor-pointer whitespace-nowrap text-left hover:underline focus:bg-teal/20"
+                      title={hits.length === 1 ? describeBinding(first) : 'Select first site. Use Binds to choose another.'}
+                      onClick={e => onSelect({ start: first.start, end: first.end, strand: first.strand }, e.shiftKey)}>
+                      {p.name}
+                    </button>
+                  ) : p.name}
+                </td>
                 <td className={`${td} seq-mono`}>{p.sequence}</td>
                 <td className={td}>{p.sequence.length} nt</td>
                 <td className={td}>{(gcContent(p.sequence) * 100).toFixed(0)}%</td>
@@ -200,7 +209,7 @@ export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
                         key={i}
                         className="mr-2 underline decoration-dotted underline-offset-2 hover:text-teal"
                         title={describeBinding(b)}
-                        onClick={() => onSelect({ start: b.start, end: b.end, strand: b.strand })}
+                        onClick={e => onSelect({ start: b.start, end: b.end, strand: b.strand }, e.shiftKey)}
                       >
                         {`${formatBases(b.start + 1)} ${b.strand === 1 ? '→' : '←'}`}
                         {b.mismatches > 0 && <span className="ml-1 text-amber">{`${b.mismatches}✕`}</span>}

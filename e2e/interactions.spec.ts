@@ -150,3 +150,45 @@ test('Shift-click extends and shrinks whole-codon selections across lines', asyn
   await page.getByRole('button', { name: /^lacZ-alpha, M1, bases / }).first().click(shift);
   await expect(editor).toHaveValue(/^.{3}$/);
 });
+
+test('primer name, arrow and feature bars share one anchored selection', async ({ page }) => {
+  const editor = page.locator('[data-seq-editor]');
+  const shift = { modifiers: ['Shift'] as ['Shift'] };
+  const bar = (name: string) => page.locator('[data-line]').getByRole('button', {name, exact:true}).first();
+  const panel = page.getByRole('button', { name: 'Primers', exact: true });
+  await panel.click();
+  const name = page.getByRole('button', { name: 'MCS forward', exact: true });
+  await name.click();
+  await expect(editor).toHaveValue(/^.{21}$/);
+  await bar('AmpR').click(shift);
+  await expect(editor).toHaveValue(/^.{808}$/);
+  await bar('lac promoter').click(shift);
+  await expect(editor).toHaveValue(/^.{88}$/);
+  await bar('lacZ-alpha').click(shift);
+  await expect(editor).toHaveValue(/^.{231}$/);
+  await bar('AmpR').click();
+  await name.click(shift);
+  await expect(editor).toHaveValue(/^.{808}$/);
+  await panel.click();
+  const arrow = page.locator('svg [data-annotation] text').filter({hasText:'MCS forward'}).first();
+  await arrow.click();
+  await expect(editor).toHaveValue(/^.{21}$/);
+  await bar('AmpR').click();
+  await arrow.click(shift);
+  await expect(editor).toHaveValue(/^.{808}$/);
+  await arrow.click({button:'right'});
+  await expect(editor).toHaveValue(/^.{21}$/);
+  await page.getByRole('menuitem', {name:'Show primer'}).click();
+  await expect(name).toBeFocused();
+});
+
+test('Shift-click works between split map labels and the annotation panel', async ({ page }) => {
+  await page.getByRole('button', {name:'Split', exact:true}).click();
+  const map = page.getByRole('img', { name: /Circular map/ });
+  await map.getByText('AmpR', {exact:true}).click();
+  await page.getByRole('button', {name:'Annotations', exact:true}).click();
+  await page.getByRole('cell', {name:'lac promoter',exact:true}).click({modifiers:['Shift']});
+  await expect(page.locator('[data-seq-editor]')).toHaveValue(/^.{787}$/);
+  await map.getByText('ori', {exact:true}).click({modifiers:['Shift']});
+  await expect(page.locator('[data-seq-editor]')).toHaveValue(/^.{720}$/);
+});

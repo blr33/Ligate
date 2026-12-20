@@ -98,7 +98,7 @@ interface AppState {
   setActive: (id: string) => void;
   setView: (view: ViewTab) => void;
   setPanel: (panel: PanelTab | null) => void;
-  select: (selection: Selection | null) => void;
+  select: (selection: Selection | null, extend?: boolean) => Selection | null;
   update: (id: string, change: (doc: DnaSequence) => DnaSequence) => void;
   addFeature: (feature: Omit<Feature, 'id'>) => void;
   removeFeature: (featureId: string) => void;
@@ -190,6 +190,8 @@ export const useStore = create<AppState>((rawSet, get) => {
   let future: Tracked[] = [];
   let lastPushAt = 0;
   let restoring = false;
+  // Keep the original region fixed across successive Shift-clicks, even across panes.
+  let regionAnchor: { doc: string | null; first: Selection; last: Selection } | null = null;
   /** Set by an action whose changes should collapse into one step. */
   let run: string | null = null;
 
@@ -442,7 +444,24 @@ export const useStore = create<AppState>((rawSet, get) => {
     }),
   setView: (view) => set({ view }),
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
-  select: (selection) => set((s) => ({ selection, cursor: selection ? selection.end : s.cursor })),
+  select: (target, extend = false) => {
+    const { activeId, selection: current, cursor } = get();
+    let selection = target;
+    if (target && extend && current) {
+      const first = regionAnchor && regionAnchor.doc === activeId && regionAnchor.last === current
+        ? regionAnchor.first : current;
+      selection = {
+        start: Math.min(first.start, target.start),
+        end: Math.max(first.end, target.end),
+        strand: first.strand === target.strand ? first.strand : 1,
+      };
+      regionAnchor = { doc: activeId, first, last: selection };
+    } else {
+      regionAnchor = null;
+    }
+    set({ selection, cursor: selection?.end ?? cursor });
+    return selection;
+  },
 
   update: (id, change) => {
     run = `edit:${id}`;

@@ -824,6 +824,14 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
           tracks={tracks}
           toggleIndices={toggleIndices}
           openTranslation={openTranslation}
+          onShowPrimer={id => {
+            if (store.panel !== 'primers') store.setPanel('primers');
+            requestAnimationFrame(() => {
+              const button = document.getElementById(`primer-row-${id}`);
+              button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              button?.focus({ preventScroll: true });
+            });
+          }}
           showFrames={store.showFrames}
           cursor={store.cursor}
           onPlaceCursor={store.placeCursor}

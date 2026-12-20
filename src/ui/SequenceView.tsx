@@ -16,10 +16,11 @@ interface Props {
   doc: DnaSequence;
   cutSites: CutSite[];
   selection: Selection | null;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, extend?: boolean) => Selection | null;
   tracks: Tracks;
   toggleIndices: () => void;
   openTranslation: () => void;
+  onShowPrimer: (id: string) => void;
   /** Show all three reading frames of both strands, as well as the features' own. */
   showFrames?: boolean;
   /** Where typing goes when nothing is selected: a position between bases. */
@@ -44,13 +45,14 @@ const TYPABLE = /^[acgtnryswkmbdhvu]$/i;
 const SELECTION_FILL = 'rgba(47, 111, 208, 0.22)';
 
 interface MenuState {
+  primerId?: string;
   translation?: Selection;
   x: number;
   y: number;
 }
 
 export default function SequenceView({
-  doc, cutSites, selection, onSelect, tracks, toggleIndices, openTranslation, showFrames = false,
+  doc, cutSites, selection, onSelect, tracks, toggleIndices, openTranslation, onShowPrimer, showFrames = false,
   cursor = null, onPlaceCursor, onType, onDelete, onCreateAnnotation, onCreatePrimer, onMessage,
 }: Props) {
   const { ref, perLine, charWidth } = useBasesPerLine();
@@ -59,9 +61,8 @@ export default function SequenceView({
   const anchor = useRef<number | null>(null);
   const dragging = useRef(false);
   const localSelection = useRef<Selection | null>(null);
-  const selectHere = useCallback((range: Selection | null) => {
-    localSelection.current = range;
-    onSelect(range);
+  const selectHere = useCallback((range: Selection | null, extend = false) => {
+    localSelection.current = onSelect(range, extend);
   }, [onSelect]);
   const revealAfterKey = useRef(false);
   const [focused, setFocused] = useState(false);
@@ -320,14 +321,17 @@ export default function SequenceView({
     }
   };
 
-  const selectTrack = useCallback((range: Selection | null, context?: React.MouseEvent, translation?: Selection) => {
+  const selectTrack = useCallback((range: Selection | null, event?: React.MouseEvent, translation?: Selection) => {
+    const context = event?.type === 'contextmenu' ? event : undefined;
     context?.preventDefault();
     context?.stopPropagation();
-    setMenu(context ? { x: context.clientX, y: context.clientY, translation } : null);
+    const primerId = context && (context.target as Element).closest('[data-primer-id]')?.getAttribute('data-primer-id');
+    setMenu(context ? { x: context.clientX, y: context.clientY, translation, primerId: primerId ?? undefined } : null);
     setTyped('');
-    anchor.current = range?.start ?? null;
     input.current?.focus({ preventScroll: true });
-    selectHere(range);
+    selectHere(range, event?.type === 'click' && event.shiftKey);
+    const span = localSelection.current;
+    anchor.current = span && range ? (range.end < span.end ? span.end : span.start) : null;
   }, [selectHere]);
 
   // Preserve the first codon while Shift-click extends, shrinks or reverses a range.
@@ -461,7 +465,9 @@ export default function SequenceView({
       </div>
       {menu && (
         <SequenceMenu
-          extraActions={menu.translation && translationActions(menu.translation)}
+          extraActions={menu.primerId
+            ? [{ label: 'Show primer', run: () => onShowPrimer(menu.primerId!) }]
+            : menu.translation && translationActions(menu.translation)}
           x={menu.x}
           y={menu.y}
           hasSelection={selection !== null}
@@ -515,7 +521,7 @@ const LineContent = memo(function LineContent({
   tracks: Tracks;
   showFrames: boolean;
   selectCodon: (range: Selection, track: string, extend: boolean) => void;
-  onSelect: (selection: Selection | null, context?: React.MouseEvent, translation?: Selection) => void;
+  onSelect: (selection: Selection | null, event?: React.MouseEvent, translation?: Selection) => void;
 }) {
   const chunk = doc.seq.slice(start, start + width);
   const translations = tracks.translations && !showFrames ? translationRows(doc, start, width) : [];
@@ -591,7 +597,7 @@ const LineContent = memo(function LineContent({
             style={{ width: GUTTER * charWidth - 3 }}
             title={`Select full translation of ${row.name} (${row.feature.start + 1}–${row.feature.end})`}
             aria-label={`Select full translation of ${row.name}`}
-            onClick={() => onSelect(row.feature)}
+            onClick={e => onSelect(row.feature, e)}
             onContextMenu={e => onSelect(row.feature, e, row.feature)}
           >{row.name}</button>
           {row.residues.map((residue) => {
@@ -829,6 +835,7 @@ interface Band {
 
 /** A primer drawn where it binds: the arrow, its tail, and its mismatches. */
 export interface PrimerDraw {
+  primerId: string;
   id: string;
   name: string;
   /** The part that matches the template, in template coordinates. */
@@ -853,6 +860,7 @@ function usePrimerDraws(doc: DnaSequence): PrimerDraw[] {
         const primer = doc.primers.find((p) => p.id === b.primerId);
         return {
           id: `${b.primerId}-${i}`,
+          primerId: b.primerId,
           name: primer?.name ?? 'primer',
           start: b.start,
           end: b.end > b.start ? b.end : doc.seq.length,
@@ -885,7 +893,7 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
   start: number;
   width: number;
   charWidth: number;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, event?: React.MouseEvent) => void;
 }) {
   const end = start + width;
   const visible = draws.filter((d) => Math.min(d.start, d.tailStart) < end && Math.max(d.end, d.tailEnd) > start);
@@ -935,9 +943,13 @@ function PrimerArrows({ draws, start, width, charWidth, onSelect }: {
           const lineWidth = width * charWidth;
           const wanted = draw.strand === 1 ? x(from) + 2 : x(to) - 2 - labelWidth;
           const labelX = Math.max(0, Math.min(wanted, lineWidth - labelWidth));
+          const pick = (e: React.MouseEvent) => onSelect({ start: draw.start, end: draw.end, strand: draw.strand }, e);
           return (
-            <g key={draw.id} data-annotation className="cursor-pointer" onClick={() => onSelect({ start: draw.start, end: draw.end, strand: draw.strand })}>
+            <g key={draw.id} data-annotation data-primer-id={draw.primerId} className="cursor-pointer"
+              onClick={pick} onContextMenu={pick}>
               <title>{draw.title}</title>
+              <rect x={x(from)} y={baseline - 5} width={Math.max(1, x(to) - x(from))}
+                height={9} fill="transparent" />
               <line
                 x1={x(from)}
                 x2={x(to)}
@@ -1006,7 +1018,7 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
   width: number;
   /** Bars are placed in pixels: a `ch` here would be the label's own smaller font. */
   charWidth: number;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, event?: React.MouseEvent) => void;
 }) {
   const end = start + width;
 
@@ -1072,7 +1084,8 @@ function AnnotationLanes({ doc, start, width, charWidth, onSelect }: {
                   paddingRight: pointsRight ? `${tip + 3}px` : '3px',
                 }}
                 title={band.title}
-                onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
+                onClick={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
+                onContextMenu={e => onSelect({ start: band.start, end: band.end, strand: band.strand }, e)}
               >
                 <span className="whitespace-nowrap">{band.name}</span>
               </button>
