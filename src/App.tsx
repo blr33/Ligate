@@ -12,12 +12,13 @@ import { EnzymesTable, FeaturesTable, HistoryList, PrimersTable, SelectionBar } 
 import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
-  AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, EnzymeSetDialog, RestrictionCloneDialog,
+  AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
+  RestrictionCloneDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
-type DialogKind = 'feature' | 'primer' | 'design' | 'enzymes' | 'clone' | null;
+type DialogKind = 'feature' | 'primer' | 'design' | 'detect' | 'enzymes' | 'clone' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -96,6 +97,7 @@ export default function App() {
           addFeatureFromSelection: () => setDialog('feature'),
           addPrimerFromSelection: () => setDialog('primer'),
           designPrimers: () => setDialog('design'),
+          detectFeatures: () => setDialog('detect'),
           openPalette: () => store.setPaletteOpen(true),
           restrictionClone: () => setDialog('clone'),
           chooseEnzymeSet: () => setDialog('enzymes'),
@@ -244,6 +246,18 @@ export default function App() {
             for (const p of primers) store.addPrimer(p);
             store.setView('primers');
             store.say(`Added ${primers.length} primers.`);
+          }}
+        />
+      )}
+      {dialog === 'detect' && doc && (
+        <DetectFeaturesDialog
+          doc={doc}
+          documents={store.documents}
+          onClose={() => setDialog(null)}
+          onAdd={(features) => {
+            for (const f of features) store.addFeature(f);
+            store.setView('features');
+            store.say(`Added ${features.length} feature${features.length === 1 ? '' : 's'}.`);
           }}
         />
       )}

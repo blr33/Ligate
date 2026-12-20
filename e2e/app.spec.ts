@@ -94,3 +94,13 @@ test('designs a primer pair and shows where it binds', async ({ page }) => {
   await page.getByRole('button', { name: 'Sequence', exact: true }).click();
   await expect(page.getByRole('button', { name: 'pDemo_F' }).first()).toBeVisible();
 });
+
+test('detects common features and adds them', async ({ page }) => {
+  await page.getByRole('menuitem', { name: 'Features' }).click();
+  await page.getByRole('menuitem', { name: 'Detect Common Features…' }).click();
+  // The example plasmid carries a lac operator inside its lac promoter.
+  await expect(page.getByRole('cell', { name: 'lac operatorprotein_bind' })).toBeVisible();
+  await page.getByRole('button', { name: /^Add \d+ features?$/ }).click();
+  // The Features view opens on what was added.
+  await expect(page.getByRole('cell', { name: 'lac operator', exact: true })).toBeVisible();
+});

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { BUILTIN_PARTS, type AnnotationHit, detectParts, libraryFromDocuments } from '../core/annotate';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName } from '../core/enzymes';
 import { restrictionClone } from '../core/cloning';
 import { designPrimerPair, type PrimerCandidate } from '../core/primers';
 import { subsequence } from '../core/sequence';
-import type { DnaSequence, Strand } from '../core/types';
+import type { DnaSequence, Feature, Strand } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
 import Modal, { buttonClass, inputClass, primaryButtonClass } from './Modal';
@@ -238,6 +239,123 @@ export function DesignPrimersDialog({ doc, selection, onAdd, onClose }: {
 
 const clamp = (value: number, low: number, high: number) =>
   Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : low;
+
+export function DetectFeaturesDialog({ doc, documents, onAdd, onClose }: {
+  doc: DnaSequence;
+  documents: DnaSequence[];
+  onAdd: (features: Array<Omit<Feature, 'id'>>) => void;
+  onClose: () => void;
+}) {
+  const [useOpenFiles, setUseOpenFiles] = useState(true);
+
+  const hits = useMemo(() => {
+    const library = useOpenFiles
+      ? [...BUILTIN_PARTS, ...libraryFromDocuments(documents, doc.id)]
+      : BUILTIN_PARTS;
+    return detectParts(doc, library);
+  }, [doc, documents, useOpenFiles]);
+
+  const fresh = useMemo(() => hits.filter((h) => !h.alreadyPresent), [hits]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const keyOf = (h: AnnotationHit) => `${h.name}:${h.start}:${h.end}:${h.strand}`;
+
+  // Everything newly found starts ticked, so the common case is one click.
+  useEffect(() => setPicked(new Set(fresh.map(keyOf))), [fresh]);
+
+  const toggle = (key: string) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const otherFiles = documents.filter((d) => d.id !== doc.id).length;
+
+  return (
+    <Modal
+      title="Detect common features"
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button
+            className={primaryButtonClass}
+            disabled={picked.size === 0}
+            onClick={() => {
+              onAdd(
+                fresh
+                  .filter((h) => picked.has(keyOf(h)))
+                  .map((h) => ({ name: h.name, type: h.type, start: h.start, end: h.end, strand: h.strand })),
+              );
+              onClose();
+            }}
+          >
+            {`Add ${picked.size} feature${picked.size === 1 ? '' : 's'}`}
+          </button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        Ligate knows standard promoters, recombinase sites and peptide tags. Peptide tags are matched
+        by the amino acids they encode, so any choice of codons is found.
+      </p>
+
+      <label className="mb-3 flex items-center gap-2">
+        <input type="checkbox" checked={useOpenFiles} onChange={() => setUseOpenFiles((v) => !v)} />
+        <span>
+          {otherFiles > 0
+            ? `Also match against the features of the other ${otherFiles} open sequence${otherFiles === 1 ? '' : 's'}`
+            : 'Also match against other open sequences (none are open)'}
+        </span>
+      </label>
+
+      {hits.length === 0 ? (
+        <p className="opacity-65">Nothing recognised in {doc.name}.</p>
+      ) : (
+        <div className="max-h-72 overflow-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="opacity-65">
+                <th className="py-1 pr-2 font-normal" />
+                <th className="py-1 pr-2 font-normal">Feature</th>
+                <th className="py-1 pr-2 font-normal">Position</th>
+                <th className="py-1 font-normal">Recognised as</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hits.map((h) => {
+                const key = keyOf(h);
+                return (
+                  <tr key={key} className="border-t border-current/10">
+                    <td className="py-1 pr-2">
+                      <input
+                        type="checkbox"
+                        checked={picked.has(key)}
+                        disabled={h.alreadyPresent}
+                        onChange={() => toggle(key)}
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      {h.name}
+                      <span className="ml-1 opacity-50">{h.type}</span>
+                    </td>
+                    <td className="py-1 pr-2 whitespace-nowrap">
+                      {`${formatBases(h.start + 1)}–${formatBases(h.end)} ${h.strand === 1 ? '→' : '←'}`}
+                    </td>
+                    <td className="py-1 opacity-60">
+                      {h.alreadyPresent ? 'already annotated' : h.source}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 export function EnzymeSetDialog({ current, onChoose, onClose }: {
   current: Enzyme[];
