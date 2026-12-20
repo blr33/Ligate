@@ -1617,3 +1617,92 @@ export function CodonDialog({ doc, documents, selection, onOpen, onClose }: {
     </Modal>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * Comparing sequences to each other
+ * ------------------------------------------------------------------ */
+
+export function CompareDialog({ documents, onSave, onClose }: {
+  documents: DnaSequence[];
+  onSave: (alignment: MultipleAlignment) => void;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => documents.slice(0, 2).map((d) => d.id));
+  const [name, setName] = useState('');
+  const [runAt, setRunAt] = useState('');
+  const [working, setWorking] = useState(false);
+
+  const chosen = picked
+    .map((id) => documents.find((d) => d.id === id))
+    .filter((d): d is DnaSequence => d !== undefined);
+  const total = chosen.reduce((sum, d) => sum + d.seq.length, 0);
+
+  const run = () => {
+    setWorking(true);
+    const alignment = progressiveMsa(
+      chosen.map((d) => ({ id: d.id, name: d.name, seq: d.seq })),
+      { ...(name.trim() === '' ? {} : { name: name.trim() }), ...(runAt === '' ? {} : { runAt }) },
+    );
+    setWorking(false);
+    onSave(alignment);
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="Compare sequences"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button className={primaryButtonClass} disabled={chosen.length < 2 || working} onClick={run}>
+            {working ? 'Aligning…' : 'Align them'}
+          </button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        Tick two or more sequences to align to one another. Ligate builds a guide tree from the words
+        they share and then joins them, closest pair first, which is how Clustal and MAFFT work; this
+        is a plainer implementation than either and is not either of them. For laying sequencing reads
+        against a plasmid you already have, use Align Sequencing Reads… instead.
+      </p>
+
+      <ul className="mb-3">
+        {documents.map((d) => (
+          <li key={d.id} className="py-0.5">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.includes(d.id)}
+                onChange={() => setPicked((previous) =>
+                  previous.includes(d.id) ? previous.filter((p) => p !== d.id) : [...previous, d.id])}
+              />
+              <span>{d.name}</span>
+              <span className="opacity-65">{`${formatBases(d.seq.length)} bp`}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Name this alignment</span>
+          <input className={inputClass} value={name} placeholder="optional" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Sequencing run date</span>
+          <input className={inputClass} type="date" value={runAt} onChange={(e) => setRunAt(e.target.value)} />
+        </label>
+      </div>
+
+      {total > 8000 && (
+        <p className="text-amber">
+          {`That is ${formatBases(total)} bases in all. A full alignment compares every base with every `}
+          other, so this may take a few seconds; sequences over 5,000 bases are left out.
+        </p>
+      )}
+    </Modal>
+  );
+}

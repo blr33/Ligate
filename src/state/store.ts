@@ -3,13 +3,14 @@ import type { CutSite, Enzyme } from '../core/enzymes';
 import { COMMON_ENZYMES, findCutSites } from '../core/enzymes';
 import { parseFasta } from '../core/fasta';
 import { parseGenBank } from '../core/genbank';
+import type { MultipleAlignment } from '../core/msa';
 import type { DnaSequence, Feature, Primer, Strand } from '../core/types';
 import { emptySequence, newId, reverseComplementRecord, setOrigin, setTopology } from '../core/sequence';
 
 /** Roughly 50 MB of sequence text, far beyond any ordinary plasmid file. */
 const MAX_FILE_CHARACTERS = 50_000_000;
 
-export type ViewTab = 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'history';
+export type ViewTab = 'map' | 'sequence' | 'enzymes' | 'features' | 'primers' | 'alignments' | 'history';
 export type Theme = 'light' | 'dark';
 
 export interface Selection {
@@ -31,6 +32,9 @@ interface AppState {
   theme: Theme;
   paletteOpen: boolean;
   statusMessage: string | null;
+  /** Saved alignments, newest first. They outlive the dialog that made them. */
+  alignments: MultipleAlignment[];
+  activeAlignmentId: string | null;
 
   active: () => DnaSequence | null;
   cutSites: () => CutSite[];
@@ -53,6 +57,10 @@ interface AppState {
   toggleTheme: () => void;
   setPaletteOpen: (open: boolean) => void;
   say: (message: string | null) => void;
+  addAlignment: (alignment: MultipleAlignment) => void;
+  removeAlignment: (id: string) => void;
+  setActiveAlignment: (id: string | null) => void;
+  describeRun: (id: string, name: string, runAt: string | undefined) => void;
 
   reverseComplementActive: () => void;
   setOriginHere: () => void;
@@ -71,6 +79,8 @@ export const useStore = create<AppState>((set, get) => ({
   theme: 'light',
   paletteOpen: false,
   statusMessage: null,
+  alignments: [],
+  activeAlignmentId: null,
 
   active: () => {
     const { documents, activeId } = get();
@@ -150,6 +160,30 @@ export const useStore = create<AppState>((set, get) => ({
   toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   say: (message) => set({ statusMessage: message }),
+
+  addAlignment: (alignment) =>
+    set((state) => ({
+      alignments: [alignment, ...state.alignments],
+      activeAlignmentId: alignment.id,
+      view: 'alignments',
+    })),
+
+  removeAlignment: (id) =>
+    set((state) => {
+      const left = state.alignments.filter((a) => a.id !== id);
+      return {
+        alignments: left,
+        activeAlignmentId: state.activeAlignmentId === id ? (left[0]?.id ?? null) : state.activeAlignmentId,
+      };
+    }),
+
+  setActiveAlignment: (id) => set({ activeAlignmentId: id }),
+
+  describeRun: (id, name, runAt) =>
+    set((state) => ({
+      alignments: state.alignments.map((a) =>
+        a.id === id ? { ...a, name, ...(runAt === undefined || runAt === '' ? { runAt: undefined } : { runAt }) } : a),
+    })),
 
   reverseComplementActive: () => {
     const doc = get().active();

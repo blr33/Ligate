@@ -4,6 +4,7 @@ import { toGenBank } from './core/genbank';
 import { reverseComplement, subsequence, translate } from './core/sequence';
 import type { DnaSequence, Feature } from './core/types';
 import { useStore, type ViewTab } from './state/store';
+import AlignmentView from './ui/AlignmentView';
 import CommandPalette from './ui/CommandPalette';
 import MenuBar from './ui/MenuBar';
 import PlasmidMap from './ui/PlasmidMap';
@@ -13,13 +14,15 @@ import { buildMenus, matchesShortcut, type Menu } from './ui/commands';
 import { demoPlasmid } from './ui/demo';
 import {
   AddFeatureDialog, AddPrimerDialog, DesignPrimersDialog, DetectFeaturesDialog, EnzymeSetDialog,
-  AssemblyDialog, CodonDialog, CrisprDialog, GelDialog, OrfDialog, RestrictionCloneDialog, SangerDialog,
+  AssemblyDialog, CodonDialog, CompareDialog, CrisprDialog, GelDialog, OrfDialog,
+  RestrictionCloneDialog, SangerDialog,
 } from './ui/dialogs';
 import { emptySequence, newId } from './core/sequence';
 import { formatBases } from './ui/geometry';
 
 type DialogKind =
-  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | null;
+  | 'feature' | 'primer' | 'design' | 'detect' | 'orfs' | 'gel' | 'enzymes' | 'clone' | 'sanger'
+  | 'compare' | 'crispr' | 'gibson' | 'goldenGate' | 'codon' | null;
 
 const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'map', label: 'Map' },
@@ -27,6 +30,7 @@ const VIEW_TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'enzymes', label: 'Enzymes' },
   { id: 'features', label: 'Features' },
   { id: 'primers', label: 'Primers' },
+  { id: 'alignments', label: 'Alignments' },
   { id: 'history', label: 'History' },
 ];
 
@@ -104,6 +108,7 @@ export default function App() {
           findOrfs: () => setDialog('orfs'),
           simulateGel: () => setDialog('gel'),
           alignReads: () => setDialog('sanger'),
+          compareSequences: () => setDialog('compare'),
           designGuides: () => setDialog('crispr'),
           gibsonAssembly: () => setDialog('gibson'),
           goldenGateAssembly: () => setDialog('goldenGate'),
@@ -287,7 +292,27 @@ export default function App() {
         <GelDialog doc={doc} enzymeSet={store.enzymeSet} onClose={() => setDialog(null)} />
       )}
       {dialog === 'sanger' && doc && (
-        <SangerDialog doc={doc} onSelect={store.select} onClose={() => setDialog(null)} />
+        <SangerDialog
+          doc={doc}
+          onSelect={store.select}
+          onClose={() => setDialog(null)}
+          onSaveAlignment={(alignment) => {
+            store.addAlignment(alignment);
+            store.say(`Kept ${alignment.name}, ${alignment.rows.length - 1} reads.`);
+          }}
+        />
+      )}
+      {dialog === 'compare' && (
+        <CompareDialog
+          documents={store.documents}
+          onClose={() => setDialog(null)}
+          onSave={(alignment) => {
+            store.addAlignment(alignment);
+            store.say(alignment.rows.length === 0
+              ? 'Nothing could be aligned.'
+              : `Aligned ${alignment.rows.length} sequences into ${alignment.columns} columns.`);
+          }}
+        />
       )}
       {dialog === 'crispr' && doc && (
         <CrisprDialog
@@ -391,6 +416,16 @@ function Body({ doc, onDesignPrimers }: { doc: DnaSequence; onDesignPrimers: () 
       return <FeaturesTable doc={doc} onSelect={store.select} onRemove={store.removeFeature} />;
     case 'primers':
       return <PrimersTable doc={doc} onSelect={store.select} onRemove={store.removePrimer} onDesign={onDesignPrimers} />;
+    case 'alignments':
+      return (
+        <AlignmentView
+          alignments={store.alignments}
+          activeId={store.activeAlignmentId}
+          onSelect={store.setActiveAlignment}
+          onRemove={store.removeAlignment}
+          onDescribe={store.describeRun}
+        />
+      );
     case 'history':
       return <HistoryList doc={doc} />;
   }

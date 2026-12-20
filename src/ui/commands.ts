@@ -50,6 +50,7 @@ export interface CommandContext {
     findOrfs: () => void;
     simulateGel: () => void;
     alignReads: () => void;
+    compareSequences: () => void;
     designGuides: () => void;
     gibsonAssembly: () => void;
     goldenGateAssembly: () => void;
@@ -180,6 +181,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Tools',
       items: [
         { id: 'tool.align', label: 'Align Sequencing Reads…', run: a.alignReads, enabled: doc },
+        { id: 'tool.compare', label: 'Compare Sequences…', run: a.compareSequences, enabled: doc },
         { id: 'tool.orf', label: 'Find Open Reading Frames…', run: a.findOrfs, enabled: doc },
         { id: 'tool.crispr', label: 'Design CRISPR Guides…', run: a.designGuides, enabled: doc },
         { id: 'tool.codon', label: 'Optimise Codons…', run: a.optimizeCodons, enabled: doc },

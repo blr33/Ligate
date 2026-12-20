@@ -302,3 +302,62 @@ test('draws a primer as an arrow with bumps where it does not match', async ({ p
   expect(await page.locator('svg[aria-label="Primers"] polygon').count()).toBeGreaterThan(0);
   expect(await page.locator('svg[aria-label="Primers"] path').count()).toBe(4);
 });
+
+test('keeps a sequencing run as an alignment and shows mismatches in red', async ({ page }) => {
+  const promoter = 'TTTACACTTTATGCTTCCGGCTCGTATGTTGTGTGGAATTGTGAGCGGATAACAATTTCACACAGGA';
+  const mcs = 'GAATTCGAGCTCGGTACCCGGGGATCCTCTAGAGTCGACCTGCAGGCATGCAAGCTT';
+  const changed = `${promoter}${mcs.slice(0, 3)}A${mcs.slice(4)}`;
+
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Align Sequencing Reads…' }).click();
+  await page.locator('div[role="dialog"] input[type="file"]').setInputFiles([
+    { name: 'colony-7.fasta', mimeType: 'text/plain', buffer: Buffer.from(`>colony 7\n${changed}\n`) },
+    { name: 'colony-9.fasta', mimeType: 'text/plain', buffer: Buffer.from(`>colony 9\n${promoter}${mcs}\n`) },
+  ]);
+  await expect(page.getByRole('cell', { name: 'colony 7' })).toBeVisible();
+
+  await page.getByLabel('Name this run').fill('Plate 3');
+  await page.getByLabel('Sequencing run date').fill('2026-12-18');
+  await page.getByRole('button', { name: 'Keep as an alignment' }).click();
+
+  // The Alignments view opens on what was kept, with the run date on it.
+  await expect(page.getByText('Kept Plate 3, 2 reads.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Plate 3' })).toBeVisible();
+  await expect(page.getByText(/Sequencing run 2026-12-18/)).toBeVisible();
+  await expect(page.getByText(/2 reads against pDemo/)).toBeVisible();
+
+  // Every row is in step, and the one base that differs is in red.
+  await expect(page.getByText(/Mean identity/)).toBeVisible();
+  const red = page.locator('.text-coral').filter({ hasText: /^[ACGT-]+$/ });
+  await expect(red.first()).toBeVisible();
+  expect((await red.first().textContent())?.length).toBe(1);
+});
+
+test('aligns several sequences to each other', async ({ page }) => {
+  let seed = 999;
+  const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 8) / 0x7fffff; };
+  let base = '';
+  for (let i = 0; i < 300; i++) base += 'ACGT'[Math.floor(random() * 4)] as string;
+  const shorter = `${base.slice(0, 150)}${base.slice(156)}`;
+
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'family.fasta',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(`>variant A\n${base}\n>variant B\n${shorter}\n`),
+  });
+  await expect(page.getByText('Opened 2 sequences.')).toBeVisible();
+
+  await page.getByRole('menuitem', { name: 'Tools' }).click();
+  await page.getByRole('menuitem', { name: 'Compare Sequences…' }).click();
+  const dialog = page.locator('div[role="dialog"]');
+  await dialog.getByRole('checkbox').nth(1).check();
+  await dialog.getByRole('checkbox').nth(2).check();
+  await dialog.getByRole('checkbox').first().uncheck();
+  await dialog.getByLabel('Name this alignment').fill('Variants');
+  await page.getByRole('button', { name: 'Align them' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Variants' })).toBeVisible();
+  await expect(page.getByText(/2 sequences, aligned to each other/)).toBeVisible();
+  // The six missing bases show as a run of gaps, in red.
+  await expect(page.locator('.text-coral').filter({ hasText: '------' }).first()).toBeVisible();
+});
