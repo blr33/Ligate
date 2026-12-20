@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { COMMON_ENZYMES, ENZYMES, type Enzyme, enzymeByName } from '../core/enzymes';
 import { restrictionClone } from '../core/cloning';
+import { designPrimerPair, type PrimerCandidate } from '../core/primers';
 import { subsequence } from '../core/sequence';
 import type { DnaSequence, Strand } from '../core/types';
 import type { Selection } from '../state/store';
+import { formatBases } from './geometry';
 import Modal, { buttonClass, inputClass, primaryButtonClass } from './Modal';
 
 export function AddFeatureDialog({ selection, onAdd, onClose }: {
@@ -99,6 +101,143 @@ export function AddPrimerDialog({ doc, selection, onAdd, onClose }: {
     </Modal>
   );
 }
+
+export function DesignPrimersDialog({ doc, selection, onAdd, onClose }: {
+  doc: DnaSequence;
+  selection: Selection | null;
+  onAdd: (primers: Array<{ name: string; sequence: string }>) => void;
+  onClose: () => void;
+}) {
+  // With nothing selected, offer to amplify the whole sequence.
+  const region = selection ?? { start: 0, end: doc.seq.length, strand: 1 as Strand };
+  const [targetTm, setTargetTm] = useState(60);
+  const [minLength, setMinLength] = useState(18);
+  const [maxLength, setMaxLength] = useState(30);
+  const [prefix, setPrefix] = useState(doc.name.replace(/\s+/g, '_'));
+
+  const pair = useMemo(
+    () => designPrimerPair(doc, region.start, region.end, { targetTm, minLength, maxLength }),
+    [doc, region.start, region.end, targetTm, minLength, maxLength],
+  );
+
+  const rows: Array<[string, PrimerCandidate]> = pair ? [['Forward', pair.forward], ['Reverse', pair.reverse]] : [];
+
+  return (
+    <Modal
+      title="Design primers"
+      onClose={onClose}
+      footer={
+        <>
+          <button className={buttonClass} onClick={onClose}>Cancel</button>
+          <button
+            className={primaryButtonClass}
+            disabled={!pair}
+            onClick={() => {
+              if (!pair) return;
+              onAdd([
+                { name: `${prefix}_F`, sequence: pair.forward.sequence },
+                { name: `${prefix}_R`, sequence: pair.reverse.sequence },
+              ]);
+              onClose();
+            }}
+          >
+            Add both primers
+          </button>
+        </>
+      }
+    >
+      <p className="mb-3 opacity-65">
+        {selection
+          ? `A pair that amplifies bases ${formatBases(region.start + 1)}–${formatBases(region.end)} (${formatBases(region.end - region.start)} bp).`
+          : `Nothing is selected, so this amplifies the whole of ${doc.name} (${formatBases(doc.seq.length)} bp). Select a region first to amplify part of it.`}
+      </p>
+
+      <div className="mb-3 grid grid-cols-3 gap-3">
+        <label className="block">
+          <span className="mb-1 block opacity-65">Melting temperature</span>
+          <input
+            className={inputClass}
+            type="number"
+            min={45}
+            max={75}
+            value={targetTm}
+            onChange={(e) => setTargetTm(clamp(Number(e.target.value), 45, 75))}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Shortest</span>
+          <input
+            className={inputClass}
+            type="number"
+            min={15}
+            max={maxLength}
+            value={minLength}
+            onChange={(e) => setMinLength(clamp(Number(e.target.value), 15, maxLength))}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block opacity-65">Longest</span>
+          <input
+            className={inputClass}
+            type="number"
+            min={minLength}
+            max={45}
+            value={maxLength}
+            onChange={(e) => setMaxLength(clamp(Number(e.target.value), minLength, 45))}
+          />
+        </label>
+      </div>
+
+      {pair ? (
+        <>
+          <table className="mb-3 w-full text-left">
+            <thead>
+              <tr className="opacity-65">
+                <th className="py-1 pr-2 font-normal">Primer</th>
+                <th className="py-1 pr-2 font-normal">Sequence (5′ to 3′)</th>
+                <th className="py-1 pr-2 font-normal">Length</th>
+                <th className="py-1 pr-2 font-normal">GC</th>
+                <th className="py-1 font-normal">Tm</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, c]) => (
+                <tr key={label} className="border-t border-current/10">
+                  <td className="py-1 pr-2">{label}</td>
+                  <td className="seq-mono py-1 pr-2 break-all">{c.sequence}</td>
+                  <td className="py-1 pr-2">{c.length} nt</td>
+                  <td className="py-1 pr-2">{(c.gc * 100).toFixed(0)}%</td>
+                  <td className="py-1">{c.tm.toFixed(1)} °C</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <label className="mb-3 block">
+            <span className="mb-1 block opacity-65">Name them</span>
+            <input className={inputClass} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+            <span className="mt-1 block text-[11px] opacity-55">{`Saved as ${prefix}_F and ${prefix}_R.`}</span>
+          </label>
+
+          {pair.warnings.length > 0 && (
+            <ul className="list-disc pl-5 text-[11px] text-amber">
+              {pair.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          )}
+        </>
+      ) : (
+        <p className="text-coral">
+          This region is too short, or has too many ambiguous bases, to design a pair for. Select at least
+          {` ${minLength * 2} `}
+          clear bases.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+const clamp = (value: number, low: number, high: number) =>
+  Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : low;
 
 export function EnzymeSetDialog({ current, onChoose, onClose }: {
   current: Enzyme[];

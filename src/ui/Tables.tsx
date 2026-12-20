@@ -126,11 +126,36 @@ export function FeaturesTable({ doc, onSelect, onRemove }: Common & { onRemove: 
   );
 }
 
-export function PrimersTable({ doc, onSelect, onRemove }: Common & { onRemove: (id: string) => void }) {
+export function PrimersTable({ doc, onSelect, onRemove, onDesign }: Common & {
+  onRemove: (id: string) => void;
+  onDesign: () => void;
+}) {
   const bindings = useMemo(() => findBindings(doc, doc.primers), [doc]);
-  if (doc.primers.length === 0) return <Empty>No primers yet. Select a region and add one.</Empty>;
+  if (doc.primers.length === 0) {
+    return (
+      <Empty>
+        <p>No primers yet.</p>
+        <p className="mt-1">Select a region to amplify, or design a pair for the whole sequence.</p>
+        <button
+          className="mt-3 rounded bg-navy px-3 py-1.5 text-white dark:bg-teal dark:text-navy"
+          onClick={onDesign}
+        >
+          Design primers…
+        </button>
+      </Empty>
+    );
+  }
   return (
     <Scroll>
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="opacity-60">{`${doc.primers.length} primer${doc.primers.length === 1 ? '' : 's'}`}</span>
+        <button
+          className="rounded bg-navy px-2.5 py-1 text-[12px] text-white dark:bg-teal dark:text-navy"
+          onClick={onDesign}
+        >
+          Design primers…
+        </button>
+      </div>
       <table className="w-full text-[12px]">
         <thead>
           <tr>

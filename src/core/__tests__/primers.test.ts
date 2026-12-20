@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findBindings, makePrimer, meltingTemp } from '../primers';
+import { designPrimerPair, findBindings, makePrimer, meltingTemp } from '../primers';
+import { emptySequence, reverseComplement } from '../sequence';
 import type { DnaSequence } from '../types';
 
 /**
@@ -68,3 +69,90 @@ describe('findBindings', () => {
     expect(findBindings(template, [makePrimer('no', 'TTTTTTTTTTTTTTTT')])).toHaveLength(0);
   });
 });
+
+describe('designPrimerPair', () => {
+  const doc: DnaSequence = {
+    ...emptySequence('pTest'),
+    id: 'seq_test',
+    topology: 'circular',
+    // A 400 bp stretch with mixed, non-repetitive composition.
+    seq: makeSequence(400),
+  };
+
+  it('amplifies exactly the chosen region', () => {
+    const pair = designPrimerPair(doc, 50, 250);
+    expect(pair).not.toBeNull();
+    expect(pair!.productStart).toBe(50);
+    expect(pair!.productEnd).toBe(250);
+    expect(pair!.productLength).toBe(200);
+    expect(pair!.forward.start).toBe(50);
+    expect(pair!.reverse.end).toBe(250);
+  });
+
+  it('puts the primers on the template they came from', () => {
+    const pair = designPrimerPair(doc, 50, 250)!;
+    expect(doc.seq.slice(pair.forward.start, pair.forward.start + pair.forward.length)).toBe(pair.forward.sequence);
+    const tail = doc.seq.slice(pair.reverse.end - pair.reverse.length, pair.reverse.end);
+    expect(reverseComplement(tail)).toBe(pair.reverse.sequence);
+  });
+
+  it('matches the two melting temperatures to each other', () => {
+    const pair = designPrimerPair(doc, 50, 250, { targetTm: 62 })!;
+    expect(Math.abs(pair.forward.tm - pair.reverse.tm)).toBeLessThan(3);
+  });
+
+  it('follows the melting temperature it is asked for', () => {
+    const low = designPrimerPair(doc, 50, 250, { targetTm: 52 })!;
+    const high = designPrimerPair(doc, 50, 250, { targetTm: 68 })!;
+    expect(low.forward.tm).toBeLessThan(high.forward.tm);
+    expect(low.forward.length).toBeLessThan(high.forward.length);
+  });
+
+  it('says so when the ends of the region cannot reach the target', () => {
+    const pair = designPrimerPair(doc, 50, 250, { targetTm: 75 })!;
+    expect(pair.warnings.join(' ')).toMatch(/below the 75 °C asked for/);
+  });
+
+  it('keeps the primers inside the length range', () => {
+    const pair = designPrimerPair(doc, 50, 250, { minLength: 20, maxLength: 24 })!;
+    for (const p of [pair.forward, pair.reverse]) {
+      expect(p.length).toBeGreaterThanOrEqual(20);
+      expect(p.length).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('designs across the origin of a circular sequence', () => {
+    const pair = designPrimerPair(doc, 380, 480);
+    expect(pair).not.toBeNull();
+    expect(pair!.forward.start).toBe(380);
+    expect(pair!.reverse.end).toBe(80);
+  });
+
+  it('refuses a region too short to hold two primers', () => {
+    expect(designPrimerPair(doc, 10, 30)).toBeNull();
+  });
+
+  it('finds the primers it designed back on the template', () => {
+    const pair = designPrimerPair(doc, 50, 250)!;
+    const primers = [makePrimer('F', pair.forward.sequence), makePrimer('R', pair.reverse.sequence)];
+    const bindings = findBindings(doc, primers);
+    expect(bindings.some((b) => b.strand === 1 && b.start === 50)).toBe(true);
+    expect(bindings.some((b) => b.strand === -1 && b.end === 250)).toBe(true);
+  });
+});
+
+/** A deterministic, non-repetitive test sequence of roughly even base composition. */
+function makeSequence(n: number): string {
+  const bases = 'ACGT';
+  let seed = 12345;
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    // Mulberry32: the low bits of a plain linear congruential generator are
+    // nearly constant, which would give a run of one base.
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    out += bases[((t ^ (t >>> 14)) >>> 0) % 4];
+  }
+  return out;
+}

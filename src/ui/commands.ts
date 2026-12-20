@@ -43,6 +43,7 @@ export interface CommandContext {
     toggleTopology: () => void;
     addFeatureFromSelection: () => void;
     addPrimerFromSelection: () => void;
+    designPrimers: () => void;
     openPalette: () => void;
     restrictionClone: () => void;
     chooseEnzymeSet: () => void;
@@ -145,7 +146,7 @@ export function buildMenus(ctx: CommandContext): Menu[] {
       title: 'Primers',
       items: [
         { id: 'prim.add', label: 'Add Primer from Selection…', run: a.addPrimerFromSelection, enabled: sel },
-        { id: 'prim.design', label: 'Design Primers…', enabled: false },
+        { id: 'prim.design', label: 'Design Primers…', run: a.designPrimers, enabled: doc },
         { id: 'prim.delete', label: 'Delete Primer', enabled: false },
         { id: 'prim.checkBinding', label: 'Check Binding Sites', run: () => a.setView('primers'), enabled: doc, separatorBefore: true },
         { id: 'prim.tmSettings', label: 'Melting Temperature Settings…', enabled: false },

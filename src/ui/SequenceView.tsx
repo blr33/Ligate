@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CutSite } from '../core/enzymes';
+import { findBindings } from '../core/primers';
 import { complement, reverseComplement, translate } from '../core/sequence';
-import type { DnaSequence } from '../core/types';
+import type { DnaSequence, Feature, Strand } from '../core/types';
 import { featureColor } from '../core/types';
 import type { Selection } from '../state/store';
 import { formatBases } from './geometry';
@@ -14,17 +15,21 @@ interface Props {
   showTranslation: boolean;
 }
 
-const PER_LINE = 60;
+/** Bases per line never drops below this, however narrow the window. */
+const MIN_PER_LINE = 30;
+/** The left gutter holding base numbers, in characters. */
+const GUTTER = 8;
 
 export default function SequenceView({ doc, cutSites, selection, onSelect, showTranslation }: Props) {
   const [anchor, setAnchor] = useState<number | null>(null);
   const dragging = useRef(false);
+  const { ref, perLine } = useBasesPerLine();
 
   const lines = useMemo(() => {
     const out: number[] = [];
-    for (let i = 0; i < doc.seq.length; i += PER_LINE) out.push(i);
+    for (let i = 0; i < doc.seq.length; i += perLine) out.push(i);
     return out;
-  }, [doc.seq.length]);
+  }, [doc.seq.length, perLine]);
 
   const sitesByBase = useMemo(() => {
     const map = new Map<number, CutSite[]>();
@@ -35,6 +40,9 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
     }
     return map;
   }, [cutSites]);
+
+  // Saved primers are drawn where they bind, like any other annotation.
+  const primerBands = usePrimerBands(doc);
 
   const inSelection = (i: number) =>
     selection !== null && i >= Math.min(selection.start, selection.end) && i < Math.max(selection.start, selection.end);
@@ -56,21 +64,23 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
 
   return (
     <div
-      className="seq-mono h-full overflow-auto p-4 text-[12px] leading-[1.35] select-none"
+      ref={ref}
+      className="seq-mono h-full overflow-y-auto overflow-x-hidden p-4 text-[12px] leading-[1.35] select-none"
       onMouseUp={() => { dragging.current = false; }}
       onMouseLeave={() => { dragging.current = false; }}
     >
       {lines.map((start) => {
-        const chunk = doc.seq.slice(start, start + PER_LINE);
-        const top = [...chunk];
-        const bottom = [...complement(chunk)];
-        const translations = showTranslation ? translationRows(doc, start, chunk.length) : [];
+        const width = Math.min(perLine, doc.seq.length - start);
+        const chunk = doc.seq.slice(start, start + width);
+        const translations = showTranslation ? translationRows(doc, start, width) : [];
         return (
-          <div key={start} className="mb-3">
+          <div key={start} className="mb-4">
             <div className="flex">
-              <span className="w-16 shrink-0 pr-3 text-right opacity-45">{formatBases(start + 1)}</span>
+              <span className="shrink-0 pr-3 text-right opacity-45" style={{ width: `${GUTTER}ch` }}>
+                {formatBases(start + 1)}
+              </span>
               <span className="whitespace-pre">
-                {top.map((base, k) => {
+                {[...chunk].map((base, k) => {
                   const i = start + k;
                   const cuts = sitesByBase.get(i);
                   return (
@@ -92,17 +102,17 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
               </span>
             </div>
             <div className="flex opacity-45">
-              <span className="w-16 shrink-0" />
-              <span className="whitespace-pre">{bottom.join('')}</span>
+              <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
+              <span className="whitespace-pre">{complement(chunk)}</span>
             </div>
             {translations.map((row) => (
-              <div key={row.featureId} className="flex" style={{ color: row.color }}>
-                <span className="w-16 shrink-0" />
+              // The bar below names the feature, so the row itself carries only the letters.
+              <div key={row.featureId} className="flex" style={{ color: row.color }} title={`Translation of ${row.name}`}>
+                <span className="shrink-0" style={{ width: `${GUTTER}ch` }} />
                 <span className="whitespace-pre">{row.text}</span>
-                <span className="ml-2 text-[10px] opacity-60">{row.name}</span>
               </div>
             ))}
-            <FeatureBar doc={doc} start={start} width={chunk.length} />
+            <AnnotationLanes doc={doc} primerBands={primerBands} start={start} width={width} onSelect={onSelect} />
           </div>
         );
       })}
@@ -110,33 +120,167 @@ export default function SequenceView({ doc, cutSites, selection, onSelect, showT
   );
 }
 
-/** A thin strip under each line showing which features cover it. */
-function FeatureBar({ doc, start, width }: { doc: DnaSequence; start: number; width: number }) {
+/**
+ * How many bases fit on one line. The view fills the window: the number is
+ * recalculated whenever the window changes size, and rounded down to a multiple
+ * of ten so the base numbers stay easy to count.
+ */
+function useBasesPerLine() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [perLine, setPerLine] = useState(60);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+
+    const measure = () => {
+      // One character of the monospaced face, measured rather than assumed, so a
+      // different font or zoom level still lines the bases up with the bars.
+      const probe = document.createElement('span');
+      probe.className = 'seq-mono';
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:12px';
+      probe.textContent = 'M'.repeat(100);
+      node.appendChild(probe);
+      const charWidth = probe.getBoundingClientRect().width / 100;
+      node.removeChild(probe);
+      if (!charWidth) return;
+
+      const style = getComputedStyle(node);
+      const inner = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      // Two characters of slack keeps the last base clear of the scroll bar.
+      const fits = Math.floor(inner / charWidth) - GUTTER - 2;
+      setPerLine(Math.max(MIN_PER_LINE, Math.floor(fits / 10) * 10));
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return { ref, perLine };
+}
+
+interface Band {
+  id: string;
+  name: string;
+  color: string;
+  start: number;
+  end: number;
+  strand: Strand;
+  kind: 'feature' | 'primer';
+  title: string;
+}
+
+function usePrimerBands(doc: DnaSequence): Band[] {
+  const [bands, setBands] = useState<Band[]>([]);
+  useEffect(() => {
+    const bindings = findBindings(doc, doc.primers);
+    setBands(
+      bindings.map((b, i) => {
+        const primer = doc.primers.find((p) => p.id === b.primerId);
+        return {
+          id: `${b.primerId}-${i}`,
+          name: primer?.name ?? 'primer',
+          color: '#4FA3F7',
+          start: b.start,
+          end: b.end > b.start ? b.end : doc.seq.length,
+          strand: b.strand,
+          kind: 'primer' as const,
+          title: `${primer?.name ?? 'Primer'} binds here (${b.matchLength} bases match)`,
+        };
+      }),
+    );
+  }, [doc]);
+  return bands;
+}
+
+/**
+ * The annotations under one line of bases: a coloured bar for each feature and
+ * each primer binding site, carrying its name, pointed at the end it runs towards.
+ * Bars that would overlap are stacked on separate rows.
+ */
+function AnnotationLanes({ doc, primerBands, start, width, onSelect }: {
+  doc: DnaSequence;
+  primerBands: Band[];
+  start: number;
+  width: number;
+  onSelect: (selection: Selection | null) => void;
+}) {
   const end = start + width;
-  const covering = doc.features.filter((f) => f.start < end && f.end > start);
-  if (covering.length === 0) return null;
+
+  const bands: Band[] = useMemo(() => {
+    const fromFeatures = doc.features.map((f: Feature): Band => ({
+      id: f.id,
+      name: f.name,
+      color: featureColor(f),
+      start: f.start,
+      end: f.end,
+      strand: f.strand,
+      kind: 'feature',
+      title: `${f.name} · ${f.type} · ${formatBases(f.start + 1)}–${formatBases(f.end)}`,
+    }));
+    return [...fromFeatures, ...primerBands]
+      .filter((b) => b.start < end && b.end > start)
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+  }, [doc.features, primerBands, start, end]);
+
+  // Pack the bars into as few rows as possible, leaving a gap between neighbours.
+  const rows = useMemo(() => {
+    const out: Band[][] = [];
+    for (const band of bands) {
+      const from = Math.max(band.start, start);
+      const row = out.find((r) => r.every((other) => Math.max(other.start, start) >= Math.min(band.end, end) + 1 || Math.min(other.end, end) + 1 <= from));
+      if (row) row.push(band);
+      else out.push([band]);
+    }
+    return out;
+  }, [bands, start, end]);
+
+  if (rows.length === 0) return null;
+
   return (
-    <div className="ml-16">
-      {covering.map((f) => {
-        const from = Math.max(f.start, start) - start;
-        const to = Math.min(f.end, end) - start;
-        return (
-          <div key={f.id} className="flex items-center">
-            <span className="whitespace-pre" aria-hidden>
-              {' '.repeat(from)}
-            </span>
-            <span
-              className="h-[3px] rounded-full"
-              style={{ width: `${to - from}ch`, backgroundColor: featureColor(f) }}
-            />
-            <span className="ml-2 text-[10px] opacity-70">{f.name}</span>
-          </div>
-        );
-      })}
+    <div className="mt-1" style={{ marginLeft: `${GUTTER}ch` }}>
+      {rows.map((row, r) => (
+        <div key={r} className="relative h-[15px]">
+          {row.map((band) => {
+            const from = Math.max(band.start, start) - start;
+            const to = Math.min(band.end, end) - start;
+            const span = to - from;
+            // The point is drawn only on the end where the annotation really stops.
+            const pointsRight = band.strand === 1 && band.end <= end;
+            const pointsLeft = band.strand === -1 && band.start >= start;
+            const tip = Math.min(0.6, span * 0.35);
+            const clip = pointsRight
+              ? `polygon(0 0, calc(100% - ${tip}em) 0, 100% 50%, calc(100% - ${tip}em) 100%, 0 100%)`
+              : pointsLeft
+                ? `polygon(${tip}em 0, 100% 0, 100% 100%, ${tip}em 100%, 0 50%)`
+                : undefined;
+            return (
+              <button
+                key={band.id}
+                className="absolute top-0 h-[13px] overflow-hidden rounded-[2px] text-left text-[10px] leading-[13px] text-white"
+                style={{
+                  left: `${from}ch`,
+                  width: `${span}ch`,
+                  backgroundColor: band.color,
+                  clipPath: clip,
+                  opacity: band.kind === 'primer' ? 0.85 : 1,
+                  paddingLeft: pointsLeft ? `${tip + 0.2}em` : '3px',
+                  paddingRight: pointsRight ? `${tip + 0.2}em` : '3px',
+                }}
+                title={band.title}
+                onClick={() => onSelect({ start: band.start, end: band.end, strand: band.strand })}
+              >
+                <span className="whitespace-nowrap">{band.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
-
 
 interface TranslationRow {
   featureId: string;
