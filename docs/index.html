@@ -13,7 +13,7 @@
     margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
     color: var(--navy); background:#fff; line-height:1.55;
   }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 72px 24px 96px; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 72px 24px 96px; }
   img.logo { width: 260px; max-width: 70%; height:auto; display:block; }
   h1 { font-size: 15px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; opacity:.5; margin:40px 0 8px; }
   p.lead { font-size: 21px; line-height:1.4; margin:0 0 28px; max-width: 34ch; }
@@ -28,6 +28,13 @@
   ul.features { padding-left: 1.1em; margin: 10px 0 0; }
   ul.features li { margin: 6px 0; }
   .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap: 22px 36px; margin-top: 10px; }
+  .tour { margin: 32px 0 0; }
+  .tour video, .tour img { display:block; width:100%; height:auto; border-radius:8px; background:var(--navy); }
+  .tour video { aspect-ratio:16/9; }
+  .stills { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:14px; }
+  .stills a { color:inherit; font-size:14px; font-weight:600; text-decoration:none; }
+  .stills a:hover { text-decoration:underline; }
+  .stills img { outline:1px solid #8993ae55; margin-bottom:6px; }
   footer { margin-top:64px; font-size:13px; opacity:.55; }
   footer a { color: inherit; }
   @media (prefers-color-scheme: dark) {
@@ -58,6 +65,18 @@
     <a href="https://github.com/blr33/ligate">source on GitHub</a>
   </p>
 
+  <section class="tour" aria-label="Ligate in one minute">
+    <video muted autoplay loop playsinline controls poster="media/tour.jpg" aria-label="One-minute Ligate tour with on-screen captions">
+      <source src="media/Ligate-demo.mp4" type="video/mp4">
+      <a href="media/Ligate-demo.mp4">Download the tour</a>
+    </video>
+    <div class="stills">
+      <a href="media/map.png"><img src="media/map.png" alt="Project folders beside the pDemo plasmid">File Explorer and plasmid map</a>
+      <a href="media/notebook.png"><img src="media/notebook.png" alt="A dated entry with a Western blot">Lab notebook with a Western blot</a>
+    </div>
+    <p class="others"><a href="media/Ligate-demo.mp4" download>Download the one-minute tour (MP4)</a></p>
+  </section>
+
   <h1>What it does</h1>
   <div class="grid">
     <ul class="features">
@@ -80,12 +99,18 @@
   </p>
 
   <footer>
+    Western blot photograph by <a href="https://commons.wikimedia.org/wiki/File:Western_Blot.jpg">Gep2424 (CC0)</a>.<br>
     MIT licensed. Ligate is an independent project and is not affiliated with any commercial
     sequence-editing product. Enzyme data from <a href="http://rebase.neb.com/">REBASE</a>.
   </footer>
 </div>
 
 <script>
+  const tour = document.querySelector('.tour video');
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    tour.autoplay = false;
+    tour.pause();
+  }
   // Offer the installer for the visitor's own computer, and say what it is.
   (function () {
     var ua = navigator.userAgent;
