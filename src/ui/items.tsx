@@ -1,3 +1,4 @@
+import { startStyle } from './translationMarker';
 import {NoteImage,readImage} from './NoteImage';
 import { useStore } from '../state/store';
 import { NoteTable } from './NoteTable';
@@ -10,7 +11,7 @@ import {
   molecularWeight, normalizeProtein, RESIDUE_CLASS_COLORS, residueCount,
 } from '../core/protein';
 import { asForm, type SequenceForm } from '../core/edit';
-import { normalizeSeq, subsequence, translate } from '../core/sequence';
+import { normalizeSeq, reverseComplement, subsequence, translate } from '../core/sequence';
 import { findOrfs } from '../core/orf';
 import {
   isDna, isNotebook, isProtein, MOLECULE_LABELS, moleculeOf,
@@ -141,16 +142,14 @@ export function TranslateDialog({ doc, selection, onClose, onCreate }: {
 
   const dna = useMemo(() => {
     const bases = subsequence(doc, region.start, region.end);
-    const oriented = region.strand === 1 ? bases : reverseComplementText(bases);
+    const oriented = region.strand === 1 ? bases : reverseComplement(bases);
     return oriented.slice(frame);
   }, [doc, region, frame]);
 
-  const protein = useMemo(() => {
-    const full = translate(dna);
-    if (!stopAtStop) return full;
-    const stop = full.indexOf('*');
-    return stop === -1 ? full : full.slice(0, stop);
-  }, [dna, stopAtStop]);
+  const full = useMemo(() => translate(dna), [dna]);
+  const stop = stopAtStop ? full.indexOf('*') : -1;
+  const protein = stop === -1 ? full : full.slice(0, stop);
+  const preview = stop === -1 ? full : full.slice(0, stop + 1);
 
   const suggested = `${doc.name} protein`;
 
@@ -225,17 +224,12 @@ export function TranslateDialog({ doc, selection, onClose, onCreate }: {
           : `${protein.length} residues from ${region.label}, ${formatBases(dna.length)} bases read in frame.`}
       </p>
       <pre className="max-h-32 overflow-auto rounded border border-current/10 bg-current/3 p-2 font-mono text-[11px] whitespace-pre-wrap break-all">
-        {protein || '\u2014'}
+        {preview.startsWith('M')
+          ? <><span style={startStyle} title="Start codon · Methionine">M</span>{preview.slice(1)}</>
+          : preview || '—'}
       </pre>
     </Modal>
   );
-}
-
-function reverseComplementText(seq: string): string {
-  const pair: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G' };
-  let out = '';
-  for (let i = seq.length - 1; i >= 0; i--) out += pair[seq[i] as string] ?? 'N';
-  return out;
 }
 
 const RESIDUES_PER_BLOCK = 10;
@@ -281,7 +275,9 @@ export function ProteinView({ protein, colored }: { protein: ProteinSequence; co
                   {[...block].map((ch, j) => (
                     <span
                       key={j}
-                      style={colored && AMINO_ACIDS[ch]
+                      style={protein.translatedFrom && !start && !i && !j && ch === 'M'
+                        ? startStyle
+                        : colored && AMINO_ACIDS[ch]
                         ? { color: RESIDUE_CLASS_COLORS[AMINO_ACIDS[ch]!.class] }
                         : undefined}
                       className={ch === '*' ? 'text-coral' : undefined}

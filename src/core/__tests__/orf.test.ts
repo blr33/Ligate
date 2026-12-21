@@ -144,3 +144,8 @@ describe('frameRow', () => {
     expect(row.replace(/ /g, '').split('').reverse().join('')).toBe(translate(reverseComplement(seq)));
   });
 });
+
+it('displays RNA starts and stops in both reading directions', () => {
+  expect(frameRow(doc('AUGUAAUAGUGA'), 0, 12, 0, 1)).toBe(' M  *  *  * ');
+  expect(frameRow(doc('UCACUAUUACAU'), 0, 12, 0, -1)).toBe(' *  *  *  M ');
+});
