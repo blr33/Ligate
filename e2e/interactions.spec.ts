@@ -193,3 +193,26 @@ test('Shift-click works between split map labels and the annotation panel', asyn
   await map.getByText('ori', {exact:true}).click({modifiers:['Shift']});
   await expect(page.locator('[data-seq-editor]')).toHaveValue(/^.{720}$/);
 });
+
+test('translation markers distinguish starts, internal methionines and stops on either strand', async ({page}) => {
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'markers.ligate', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 'ligate.record', version: 1, kind: 'dna', id: 'markers', name: 'Markers',
+      seq: 'ATGATGTAATAGTGATCACTATTACATCAT', topology: 'linear', primers: [], history: [],
+      features: [
+        {id:'plus', name:'Forward', type:'CDS', strand:1, start:0, end:15},
+        {id:'minus', name:'Reverse', type:'CDS', strand:-1, start:15, end:30},
+      ],
+    })),
+  });
+  for (const name of ['Forward', 'Reverse']) {
+    const residue = (label: string) => page.locator(`button[aria-label^="${name}, ${label},"]`);
+    await expect(residue('M1')).toHaveCSS('background-color', 'rgb(255, 224, 82)');
+    await expect(residue('M2')).toHaveCSS('background-color', 'rgb(111, 147, 196)');
+    for (const label of ['*3', '*4', '*5']) {
+      await expect(residue(label)).toHaveText('*');
+      await expect(residue(label)).toHaveAttribute('aria-description', 'Stop codon');
+    }
+  }
+});
