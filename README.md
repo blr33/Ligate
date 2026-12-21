@@ -24,9 +24,25 @@
 
 ## A one-minute tour
 
-[![Ligate video tour showing local storage, File Explorer, linked maps and the notebook](assets/screenshots/tour.jpg)](assets/Ligate-demo.mp4)
+[![One-minute Ligate tour showing local storage, File Explorer, linked maps and the notebook](assets/Ligate-tour.gif)](docs/media/Ligate-demo.mp4)
 
-**[Watch or download the 60-second demo](assets/Ligate-demo.mp4)** · [User guide](docs/guide.md) · [File format](FILE_FORMAT.md)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/media/map.png"><img src="docs/media/map.png" width="100%" alt="The pDemo plasmid map beside its project folders"></a><br>
+      <strong>File Explorer and plasmid map</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/media/notebook.png"><img src="docs/media/notebook.png" width="100%" alt="A Western blot pasted into a dated notebook entry"></a><br>
+      <strong>Lab notebook with a Western blot</strong>
+    </td>
+  </tr>
+</table>
+
+[Full-resolution MP4](docs/media/Ligate-demo.mp4) · [User guide](docs/guide.md) · [File format](FILE_FORMAT.md)
+
+<details>
+<summary>Tour chapters</summary>
 
 | Time | In the demo |
 | --- | --- |
@@ -36,6 +52,8 @@
 | 0:35 | Paste a Western blot into a notebook entry and resize it. |
 | 0:43 | Open a previous version as a separate copy. |
 | 0:49 | Find the global primer repository and its CSV file. |
+
+</details>
 
 ## Start with a local folder
 
@@ -56,9 +74,7 @@
 
 Use **File Explorer** to rename, duplicate, move or copy records. Closing a tab leaves its file in the project. Open **Search** and expand **All files** to choose a project, folder or individual record. Switch between **Files**, **Features** and **Bases** without retyping the query.
 
-| Browse a project and its files | Search within a folder or record |
-| --- | --- |
-| [![File Explorer beside the pDemo plasmid](assets/screenshots/map.png)](assets/screenshots/map.png) | [![Search location picker with an expanded project tree](assets/screenshots/browser.png)](assets/screenshots/browser.png) |
+[View the search picker](assets/screenshots/browser.png)
 
 ## Explore a sequence
 
@@ -70,12 +86,8 @@ Use **File Explorer** to rename, duplicate, move or copy records. Closing a tab 
 
 ## Notebook and primer repository
 
-| Paste and resize figures | Browse saved primers |
-| --- | --- |
-| [![Notebook entry with a Western blot and credit](assets/screenshots/notebook.png)](assets/screenshots/notebook.png) | [![Primer repository with the global CSV location](assets/screenshots/primers.png)](assets/screenshots/primers.png) |
-
 - **Notebook**. Paste an image with **Cmd+V** or **Ctrl+V**, drag the lower-right corner to resize it and add a caption. Print the note or a selection. Save a copy as HTML, Word or PDF through the print preview.
-- **Primer repository**. Open the book icon in the left sidebar. **Global** is shared by projects in the current workspace. Right-click a project and choose **Primer directory** to assign another folder. **Bulk upload** accepts two spreadsheet columns, Name and Sequence.
+- **Primer repository**. Open the book icon in the left sidebar to [browse saved primers](assets/screenshots/primers.png). **Global** is shared by projects in the current workspace. Right-click a project and choose **Primer directory** to assign another folder. **Bulk upload** accepts two spreadsheet columns, Name and Sequence.
 - **History**. Right-click a tab to [browse saved versions](assets/screenshots/history.png). Configure autosave in Settings.
 
 The demonstration uses the pDemo example and a [Western blot photograph by Gep2424](https://commons.wikimedia.org/wiki/File:Western_Blot.jpg) from Wikimedia Commons, released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The photograph illustrates notebook formatting and is unrelated to pDemo.
