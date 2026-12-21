@@ -1,3 +1,4 @@
+import { translationMarker } from './translationMarker';
 import {CursorDialog,type CursorAction} from './CursorDialog';
 import {copied} from './CopyNotice';
 import {useZoom} from './Zoom';
@@ -608,9 +609,11 @@ const LineContent = memo(function LineContent({
             <span className="relative whitespace-pre">
               {Array.from(frameRow(doc, start, width, frame, strand), (letter, i) => {
                 if (letter === ' ') return letter;
+                const marker = translationMarker(letter, 'frame');
                 const range = { start: start + i - 1, end: start + i + 2, strand };
                 return (
                   <button key={i} className="cursor-pointer hover:bg-teal/40 focus-visible:bg-teal/40"
+                    style={marker?.style} title={marker?.description} aria-description={marker?.description}
                     aria-label={`Frame ${label}, ${letter}, bases ${range.start + 1}–${range.end}`}
                     onClick={e => selectCodon(range, `frame:${label}`, e.shiftKey)} onContextMenu={e => onSelect(range, e)}>
                     {letter}
@@ -653,6 +656,7 @@ const LineContent = memo(function LineContent({
             const range = { start: residue.from, end: residue.from + 3, strand: row.strand };
             const span = (residue.end - residue.start) * charWidth;
             const tip = Math.min(3.5, span * 0.3);
+            const marker = translationMarker(residue.letter, residue.index);
             return (
               <span key={residue.start}>
                 <button
@@ -664,11 +668,13 @@ const LineContent = memo(function LineContent({
                     left: `${(residue.start - start) * charWidth}px`,
                     width: `${span}px`,
                     backgroundColor: residueColor(residue.letter),
+                    ...marker?.style,
                     clipPath: row.strand === 1
                       ? `polygon(0 0, calc(100% - ${tip}px) 0, 100% 50%, calc(100% - ${tip}px) 100%, 0 100%)`
                       : `polygon(${tip}px 0, 100% 0, 100% 100%, ${tip}px 100%, 0 50%)`,
                   }}
-                  title={`${residue.letter} at ${row.name}`}
+                  aria-description={marker?.description}
+                  title={`${marker?.description ?? residue.letter} at ${row.name}`}
                 >
                   {residue.letter}
                 </button>

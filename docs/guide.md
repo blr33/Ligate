@@ -99,6 +99,18 @@ Global is the default for every project in a workspace. Right-click a project an
 
 Use **Set path** in File Explorer to connect a local workspace. On save, Global writes `Primers.csv` at its root and other nonempty repositories write `Primers.csv` in their respective folders. Keep the workspace index with the CSVs and back up the workspace. Browser-only storage can be cleared.
 
-Open the book in the left rail, choose a repository, then use the diagonal arrow to expand the spreadsheet. Edit names, sequences, notes and imported columns directly. Up and Down move between rows. Paste copied cells from Excel or Google Sheets, drop a CSV or TSV, or choose **Bulk upload**. Paste Name and Sequence as two columns, with or without headers. Use headers for additional columns. Check the preview before importing. Duplicate sequences in the chosen repository are skipped. The ••• menu offers **Export CSV**, which includes the additional columns. For an Excel workbook, copy the cells or save the sheet as CSV first.
+Open the book in the left rail, choose a repository, then use the diagonal arrow to expand the spreadsheet. Edit names, sequences, notes and imported columns directly. Up and Down move between rows. Choose **Bulk upload** and drop one CSV or TSV into the dashed box, browse for a file, or paste cells from Excel or Google Sheets. Paste Name and Sequence as two columns, with or without headers. Use headers for additional columns. Check the preview before importing. Duplicate sequences in the chosen repository are skipped. The ••• menu offers **Export CSV**, which includes the additional columns. For an Excel workbook, copy the cells or save the sheet as CSV first.
 
 The gear opens General, Sequence, Maps, Search and Shortcuts. Dark mode, icon hover delay, copy previews, track visibility and search defaults are saved locally on this device. The linear map accepts Left and Right at overview and base resolution. Click the backbone or a gap between letters to focus it. Hold Shift to extend the selection.
+
+### Editing the primer spreadsheet
+
+Drag across cells or hold Shift and use the arrow keys to select a rectangle. Copy with Cmd+C or Ctrl+C to paste the range into another spreadsheet. Press Escape to clear the selection.
+
+Start typing in the last row to reveal another blank row. Enter or leave the row to save a valid record. An incomplete draft stays temporary until it has a valid sequence. Finish it before closing the library or switching repositories.
+
+Drag a numbered handle to move a row, or focus the handle and press Alt+Up or Alt+Down. Changing the order affects only the current repository. When filtering, hidden rows keep their positions. Choose **Repository actions → Sort by name** to restore automatic name sorting.
+
+Click **+** in the header to add a text column. Click a heading to sort the repository, drag it to move it, or drag its right edge to resize. Use **Repository actions → Manage columns** to hide or restore columns. Layout preferences stay on this device. Hiding a column keeps its data in the CSV.
+
+Right-click a saved row or click its number. **Copy** puts visible cells on the clipboard in display order. **Duplicate** makes an independent record. **Attach to sequence…** links the row to a DNA document. **Move to repository…** preserves links. **Delete** leaves attached copies in their documents and removes the library link. View binding information in the sequence's Primers panel.

@@ -112,7 +112,7 @@ export function frameRow(s: DnaSequence, lineStart: number, width: number, frame
 
   for (let at = start; at < lineStart + width; at += 3) {
     if (at < 0 || at + 3 > n) continue;
-    const codon = s.seq.slice(at, at + 3);
+    const codon = s.seq.slice(at, at + 3).replace(/U/g, 'T');
     const aa = CODON_TABLE[strand === 1 ? codon : reverseComplement(codon)];
     const column = at + 1 - lineStart;
     if (aa && column >= 0 && column < width) cells[column] = aa;
