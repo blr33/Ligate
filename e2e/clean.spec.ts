@@ -96,8 +96,11 @@ test('folder autosave, real files, move, reopen and outside edit conflict',async
   });
   expect(await moved()).toContain('Initial text');
   await expect(read()).rejects.toThrow();
-  page.once('dialog',d=>d.accept());
+  // Wait for the reopened workspace before clicking its tab, which also exists in the old view.
+  const reopening=page.waitForEvent('dialog').then(d=>d.accept());
   await folder.click();
+  await reopening;
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
   await page.locator('[data-record-tab]').getByText('Notebook').click();
   await expect(page.getByLabel('Entry text')).toHaveText('Initial text');
   await page.evaluate(async()=>{
