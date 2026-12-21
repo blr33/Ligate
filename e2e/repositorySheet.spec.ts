@@ -111,6 +111,7 @@ test('new rows, range copy and custom library order persist',async({page,context
   await page.goto('/');
   const open=page.getByRole('button',{name:'Primer repository',exact:true});
   await open.click();
+  await page.getByLabel('Expand repository').click();
   const sheet=page.getByLabel('Primer spreadsheet');
   const drafts=sheet.locator('[data-draft]');
   for(const [name,bases] of [['Alpha','ACGT'],['Beta','CCTA'],['Gamma','ATTT']]){
@@ -138,6 +139,7 @@ test('new rows, range copy and custom library order persist',async({page,context
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ligate.recovery.v1')||'{}').data?.oligos.map((o:{name:string})=>o.name))).toEqual(['Gamma','Beta','Alpha']);
   await page.reload();
   await open.click();
+  await page.getByLabel('Expand repository').click();
   await expect.poll(names).toEqual(['Gamma','Beta','Alpha']);
   const download=page.waitForEvent('download');
   await page.getByLabel('Repository actions').click();
@@ -153,6 +155,7 @@ test('column layout persists, including custom cells, visibility and widths',asy
   await page.goto('/');
   const open=page.getByRole('button',{name:'Primer repository',exact:true});
   await open.click();
+  await page.getByLabel('Expand repository').click();
   const sheet=page.getByLabel('Primer spreadsheet');
   await expect(sheet.locator('thead th')).toHaveText(['#','Name','Sequence (5′ → 3′)','Length','Tm','Notes','Date added','+']);
   await sheet.getByLabel('Add column').click();
@@ -182,6 +185,7 @@ test('column layout persists, including custom cells, visibility and widths',asy
   await page.keyboard.press('Escape');
   await page.reload();
   await open.click();
+  await page.getByLabel('Expand repository').click();
   await expect(sheet.locator('th').nth(1)).toHaveText('Notes');
   expect((await notes.boundingBox())!.width).toBeGreaterThan(width+20);
   await expect(sheet.getByRole('button',{name:'Length',exact:true})).toHaveCount(0);
