@@ -67,3 +67,11 @@ body {
 [aria-label="Primer spreadsheet"] tr[data-moving=true] td{opacity:.45}
 [aria-label="Primer spreadsheet"] tr[data-insert=before] td{border-top:2px solid var(--color-teal)}
 [aria-label="Primer spreadsheet"] tr[data-insert=after] td{border-bottom:2px solid var(--color-teal)}
+
+body.workspace-focus :is(aside,nav[aria-label="Main"],.tool-toggle),
+body.hide-commands button[aria-label="Search commands"],
+body.hide-create [data-create-button],body.hide-views [data-view-button]{display:none!important}
+.version-diff{max-height:38vh;overflow:auto}
+.version-diff table{width:100%;table-layout:fixed;overflow-wrap:anywhere}
+.version-diff td{vertical-align:top;padding:5px;background:rgb(205 84 60 / 10%)}
+.version-diff td:last-child{background:rgb(38 160 120 / 12%)}

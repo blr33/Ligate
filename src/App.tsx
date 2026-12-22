@@ -1,3 +1,4 @@
+import {Crumbs} from './ui/WorkspaceTools';
 import {uniqueCutters} from './core/enzymes';
 import {useMacMenu} from './ui/macMenu';
 import {usePreferences} from './ui/Settings';
@@ -158,6 +159,8 @@ export default function App() {
   /** Which way the primer being created points. */
   const [primerStrand, setPrimerStrand] = useState<Strand>(1);
   /** A change to the bases waiting to be confirmed, as Benchling asks. */
+  const [side,beside]=useState<string>();
+  const secondary=store.items().find(i=>i.id===side);
   const [pendingEdit, setPendingEdit] = useState<
     { mode: 'insert' | 'replace' | 'delete' | 'cut'; start: number; end: number; initial: string } | null
   >(null);
@@ -249,10 +252,6 @@ export default function App() {
     const target = state.active();
     if (!target) return;
     const selection = state.selection;
-    if (selection && selection.end > target.seq.length) {
-      state.say('This selection crosses the origin. Re-index before editing it.');
-      return;
-    }
     const start = selection ? selection.start : Math.min(state.cursor ?? target.seq.length, target.seq.length);
     setPendingEdit({
       mode: selection ? 'replace' : 'insert',
@@ -267,10 +266,6 @@ export default function App() {
     const target = state.active();
     if (!target) return;
     const selection = state.selection;
-    if (selection && selection.end > target.seq.length) {
-      state.say('This selection crosses the origin. Re-index before editing it.');
-      return;
-    }
     if (selection) {
       setPendingEdit({ mode: direction==='cut'?'cut':'delete', start: selection.start, end: selection.end, initial: '' });
       return;
@@ -299,13 +294,7 @@ export default function App() {
           duplicateItem: () => {if(item)setExplorer({kind:'copy',item});},
           importSequences: () => setDialog('import'),
           insertBases: () => setDialog('insert'),
-          replaceSelection: () => {
-            if (doc && store.selection && store.selection.end > doc.seq.length) {
-              store.say('This selection crosses the origin. Re-index before editing it.');
-              return;
-            }
-            setDialog(store.selection ? 'replace' : 'insert');
-          },
+          replaceSelection: () => setDialog(store.selection ? 'replace' : 'insert'),
           deleteSelection: () => askBeforeDeleting('backward'),
           copyAs: (form) => copy(selectedText === '' ? '' : asForm(selectedText, form), SEQUENCE_FORM_LABELS[form].toLowerCase()),
           saveNote: note ? () => saveNote(note) : item?manualSave:undefined,
@@ -787,10 +776,11 @@ export default function App() {
         )}
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {item&&<div className="border-b border-current/10 px-4 py-1"><Crumbs/></div>}
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-current/10 px-4" aria-label="Views">
             {viewTabs.map((tab) => (
               <button
-                key={tab}
+                key={tab} data-view-button
                 className={[
                   'border-b-2 py-2 text-[11px] font-medium tracking-[0.09em] uppercase',
                   store.view === tab
@@ -807,7 +797,7 @@ export default function App() {
               toggleCuts={store.toggleShowEnzymes} frames={store.showFrames} toggleFrames={store.toggleShowFrames}/>}
             {doc && <>
               <button className="rounded bg-navy px-3 py-1 text-xs text-white dark:bg-teal dark:text-navy" aria-haspopup="menu"
-                aria-expanded={popup?.label==='Create'} onClick={e=>createMenu(e.currentTarget)}>Create <span aria-hidden>⌄</span></button>
+                data-create-button aria-expanded={popup?.label==='Create'} onClick={e=>createMenu(e.currentTarget)}>Create <span aria-hidden>⌄</span></button>
               <button className="p-1 opacity-65 hover:opacity-100" onClick={()=>store.setPaletteOpen(true)} aria-label="Search commands" title="Search commands">
                 <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>
               </button>
@@ -823,7 +813,9 @@ export default function App() {
             />
           )}
 
-          <div className="relative flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1"
+            onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-ligate-tab'))e.preventDefault();}}
+            onDrop={e=>{const id=e.dataTransfer.getData('application/x-ligate-tab');if(id){e.preventDefault();beside(id);}}}>
             <div className="@container min-h-0 min-w-0 flex-1 overflow-hidden">
               {item ? (
                 <Body
@@ -834,14 +826,20 @@ export default function App() {
                   openTranslation={() => setDialog('translate')}
                   onCreateAnnotation={() => setDialog('feature')}
                   onCreatePrimer={createPrimer}
-                  onType={askBeforeTyping}
-                  onDelete={askBeforeDeleting}
+                  onType={store.readOnly?undefined:askBeforeTyping}
+                  onDelete={store.readOnly?undefined:askBeforeDeleting}
                 />
               ) : (
                 <StartScreen onNew={() => setDialog('new')} />
               )}
             </div>
 
+            {secondary&&<aside aria-label="Companion" className="w-1/3 overflow-auto border-l border-current/10 p-3 text-sm">
+              <button className="float-right" aria-label="Close companion" onClick={()=>beside(undefined)}>×</button>
+              <button className="font-semibold" onClick={()=>{beside(store.activeId??undefined);store.setActive(secondary.id);}}>{secondary.name} ⇄</button>
+              <p className="mt-3 whitespace-pre-wrap break-all font-mono">{secondary.kind==='notebook'
+                ?secondary.blocks.map(b=>b.kind==='text'?b.text:b.kind).join('\n'):secondary.seq}</p>
+            </aside>}
             {doc && (
               <SidePanel
                 doc={doc}
@@ -1170,8 +1168,8 @@ function Body({ item, tracks, linearSplit, toggleIndices, openTranslation, onCre
   openTranslation: () => void;
   onCreateAnnotation: () => void;
   onCreatePrimer: (strand: Strand) => void;
-  onType: (bases: string) => void;
-  onDelete: (direction: 'backward' | 'forward' | 'cut') => void;
+  onType?: (bases: string) => void;
+  onDelete?: (direction: 'backward' | 'forward' | 'cut') => void;
 }) {
   const store = useStore();
   const cutSites = store.cutSites();
@@ -1252,6 +1250,7 @@ function TabStrip({compact=false}:{compact?:boolean}) {
     <div className={'flex items-end gap-0.5 overflow-x-auto whitespace-nowrap px-2 pt-1 '+(compact?'min-w-0 flex-1':'shrink-0 border-b border-current/10 bg-current/3')}>
       {open.map((d) => (
         <div
+          draggable onDragStart={e=>{e.dataTransfer.setData('application/x-ligate-tab',d.id);e.dataTransfer.setData('text/ligate-item',d.id);}}
           key={d.id} data-record-tab={d.id}
           className={[
             'group flex items-center gap-2 rounded-t px-3 py-1.5 text-[12px]',

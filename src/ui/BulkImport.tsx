@@ -121,6 +121,17 @@ export function BulkImport({close,initial,workspace,guide}:{close:()=>void;initi
       {!workspace&&<p>Browser storage only. Set a workspace folder to write local files.</p>}
     </div>
     {duplicate&&<p role="alert">This folder exists. Choose another name.</p>}
+    {rows.length>0&&<details className="mb-3 rounded border border-current/15 p-2 text-xs">
+      <summary className="cursor-pointer font-semibold">Conversion report · {records.length} records</summary>
+      <p className="my-2">Editable records retain supported fields. Source formatting and unsupported qualifiers may be lost. Attachments keep their original bytes. Unresolved primer features stay as annotations.</p>
+      <ul className="max-h-40 overflow-auto">{rows.flatMap(row=>row.records.map(r=>{
+        const pending=r.kind==='notebook'?[]:r.features.filter(f=>/^(primer|primer_bind)$/i.test(f.type));
+        return <li key={r.id} className="border-t border-current/10 py-1"><b>{r.name}</b> · {row.attachment?'Original attachment':r.kind==='notebook'?'Entry':r.features.length+' annotations'}
+          {r.kind!=='notebook'&&r.kind!=='protein'&&' · '+r.primers.length+' attached primers'}
+          {!!pending.length&&<div className="text-amber-700">Unresolved · {pending.map(f=>f.name).join(', ')}</div>}
+        </li>;
+      }))}</ul>
+    </details>}
     <p className="mb-2 opacity-75">Sequence files open as editable records. Other files are preserved as downloadable attachments in notebook entries. Set a project folder before importing large archives.</p>
     {!!issues.length&&<div role="alert" className="max-h-20 overflow-auto text-red-600">{issues.map((m,i)=><div key={i}>{m}</div>)}</div>}
     {!!rows.length&&<div className="max-h-52 overflow-auto border-t border-current/10">
